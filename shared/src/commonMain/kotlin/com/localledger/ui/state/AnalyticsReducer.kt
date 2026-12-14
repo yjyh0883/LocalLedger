@@ -9,6 +9,9 @@ import com.localledger.domain.model.MemoryProfile
 import com.localledger.domain.model.Rule
 import com.localledger.domain.model.Transaction
 import com.localledger.domain.model.TxType
+import com.localledger.domain.protocol.AgentReviewSession
+import com.localledger.domain.protocol.ClipboardSniffResult
+import com.localledger.domain.protocol.IssuedAgentToken
 import com.localledger.platform.PlatformBridge
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -32,6 +35,10 @@ internal data class FilterSnapshot(
     val voiceDrafts: List<VoiceDraftCard>,
     val isVoiceListening: Boolean,
     val sandboxResult: SmartFillResult?,
+    val agentReviewSession: AgentReviewSession?,
+    val activeAgentToken: IssuedAgentToken?,
+    val clipboardSniffResult: ClipboardSniffResult.Detected?,
+    val pendingSharedImageNames: List<String>,
     val toast: ToastMessage?,
     val isBusy: Boolean,
     val isInitialized: Boolean
@@ -65,6 +72,10 @@ internal fun initialFilterSnapshot(initialMonth: String, bridge: PlatformBridge)
     voiceDrafts = emptyList(),
     isVoiceListening = false,
     sandboxResult = null,
+    agentReviewSession = null,
+    activeAgentToken = null,
+    clipboardSniffResult = null,
+    pendingSharedImageNames = emptyList(),
     toast = null,
     isBusy = false,
     isInitialized = false
@@ -231,6 +242,10 @@ internal object AnalyticsReducer {
             voiceDrafts = filters.voiceDrafts,
             isVoiceListening = filters.isVoiceListening,
             sandboxResult = filters.sandboxResult,
+            agentReviewSession = filters.agentReviewSession,
+            activeAgentToken = filters.activeAgentToken,
+            clipboardSniffResult = filters.clipboardSniffResult,
+            pendingSharedImageNames = filters.pendingSharedImageNames,
             toast = filters.toast,
             isBusy = filters.isBusy,
             isInitialized = filters.isInitialized

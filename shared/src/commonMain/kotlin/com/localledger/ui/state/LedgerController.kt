@@ -16,7 +16,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
@@ -69,6 +71,12 @@ class LedgerController(
         repository, bridge, scope, timeZone, filterState, ::nowEpochMs, ::todayDateString
     ) { msg -> showToast(msg) }
 
+    val agentImport: AgentImportActions = AgentImportActions(
+        repository, bridge, scope, timeZone, filterState,
+        { selectedMonthFlow.value }, ::selectMonth, ::nowEpochMs,
+        { currentLocalDateTime().year }, ::rollbackImportBatch, ::showToast
+    )
+
     init {
         scope.launch {
             repository.seedDefaultsIfEmpty(nowEpochMs())
@@ -102,6 +110,17 @@ class LedgerController(
                 AnalyticsReducer.buildUiState(repo, filters, initialMonth, bridge)
             }.collect { state ->
                 _uiState.value = state
+            }
+        }
+
+        scope.launch {
+            combine(
+                bridge.incomingImport,
+                filterState.map { it.isInitialized && !it.isLocked }.distinctUntilChanged()
+            ) { payload, canProcess ->
+                if (canProcess) payload else null
+            }.collect { payload ->
+                if (payload != null) agentImport.handleIncomingPayload(payload)
             }
         }
     }

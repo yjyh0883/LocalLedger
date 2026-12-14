@@ -9,6 +9,9 @@ import com.localledger.domain.model.MemoryProfile
 import com.localledger.domain.model.Rule
 import com.localledger.domain.model.Transaction
 import com.localledger.domain.model.TxType
+import com.localledger.domain.protocol.AgentReviewSession
+import com.localledger.domain.protocol.ClipboardSniffResult
+import com.localledger.domain.protocol.IssuedAgentToken
 
 enum class LedgerTab(val label: String) {
     DETAILS("明细"),
@@ -100,6 +103,10 @@ data class LedgerUiState(
     val voiceDrafts: List<VoiceDraftCard> = emptyList(),
     val isVoiceListening: Boolean = false,
     val sandboxResult: SmartFillResult? = null,
+    val agentReviewSession: AgentReviewSession? = null,
+    val activeAgentToken: IssuedAgentToken? = null,
+    val clipboardSniffResult: ClipboardSniffResult.Detected? = null,
+    val pendingSharedImageNames: List<String> = emptyList(),
     val toast: ToastMessage? = null,
     val isBusy: Boolean = false,
     val isInitialized: Boolean = false
