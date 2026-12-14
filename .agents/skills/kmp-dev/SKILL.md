@@ -49,6 +49,7 @@ powershell -ExecutionPolicy Bypass -File scripts/kmp-verify.ps1 -Mode android
 
 ## 4. 长会话与报错止损规范
 
-- 收到生命周期钩子的步数提醒（≥ 45 步）时，优先完成当前小测试并收尾，切勿继续开启新模块。
-- 若遇到生成重试报错：不要原地盲目重试；检查 `git status` 保住已落盘成果，改为分片写入、`/compact` 或新开会话仅 `@` 目标文件继续。
+- **单轮串行写入**：每轮最多执行 1 次 `write_file` / `edit_file`（≤ 200 行，`.agents/hooks/guard.js` 在 220 行 / 11 KB 处硬拦截）；涉及 `PlatformCrypto`、一次性 Token 防重放与畸形载荷测试样例必须分层分轮落盘。
+- **双阈值收敛**：收到钩子 `30 步 / 180 KB` 提醒时只做收敛验证不再开新文件；达到 `55 步 / 350 KB` 时立即停手并提示用户提交 Git Checkpoint 后执行 `/compact` 或新开会话。
+- **若遇到 `generation error / Output retries exhausted`**：属于执行器/模型侧连续丢弃响应，严禁在原会话原地重试大生成；应新开会话先跑 `git status --short` 与 `scripts/kmp-verify.ps1` 保住已落盘成果，再拆小步骤继续。
 - 精确依赖版本与 API 写法速查见 [api-pins.md](./references/api-pins.md)。

@@ -3,13 +3,31 @@
 const fs = require("fs");
 const path = require("path");
 
+const MID_STEPS = 30;
+const HIGH_STEPS = 55;
+const MID_TRANSCRIPT_KB = 180;
+const HIGH_TRANSCRIPT_KB = 350;
+
 function empty() {
   process.stdout.write("{}");
 }
 
-function getBucket(steps) {
-  if (steps >= 80) return "warn_80";
-  if (steps >= 45) return "warn_45";
+function getTranscriptKB(transcriptPath) {
+  if (!transcriptPath) return 0;
+  try {
+    if (fs.existsSync(transcriptPath)) {
+      const bytes = fs.statSync(transcriptPath).size;
+      return Math.round(bytes / 1024);
+    }
+  } catch (_e) {
+    return 0;
+  }
+  return 0;
+}
+
+function getBucket(steps, transcriptKB) {
+  if (steps >= HIGH_STEPS || transcriptKB >= HIGH_TRANSCRIPT_KB) return "warn_high";
+  if (steps >= MID_STEPS || transcriptKB >= MID_TRANSCRIPT_KB) return "warn_mid";
   return null;
 }
 
@@ -27,7 +45,8 @@ function main() {
     return;
   }
 
-  const bucket = getBucket(steps);
+  const transcriptKB = getTranscriptKB(input.transcriptPath);
+  const bucket = getBucket(steps, transcriptKB);
   if (!bucket) {
     empty();
     return;
@@ -35,13 +54,11 @@ function main() {
 
   const conversationId = String(input.conversationId || "default");
   const artifactDir = input.artifactDirectoryPath ? String(input.artifactDirectoryPath) : "";
-  let stateFile = "";
-  let state = {};
-
   if (artifactDir) {
     const scratchDir = path.join(artifactDir, "scratch");
     fs.mkdirSync(scratchDir, { recursive: true });
-    stateFile = path.join(scratchDir, ".hook_state.json");
+    const stateFile = path.join(scratchDir, ".hook_state.json");
+    let state = {};
     if (fs.existsSync(stateFile)) {
       try {
         state = JSON.parse(fs.readFileSync(stateFile, "utf8")) || {};
@@ -59,10 +76,11 @@ function main() {
     fs.writeFileSync(stateFile, JSON.stringify(state, null, 2), "utf8");
   }
 
+  const statsLabel = `${steps} 步 / 轨迹约 ${transcriptKB} KB`;
   const message =
-    bucket === "warn_80"
-      ? `[KMP 会话健康提醒] 当前轨迹已达 ${steps} 步（高危阈值）。请立即收尾当前最小验证，避免继续大改文件；建议提示用户提交 Git Checkpoint 并新开会话或执行 /compact。`
-      : `[KMP 会话健康提醒] 当前轨迹已达 ${steps} 步。请保持当前垂直切片收敛（单次编辑 ≤ 200 行，构建走 scripts/kmp-verify.ps1），验证通过后建议提交 Git 并适时新开会话或执行 /compact。`;
+    bucket === "warn_high"
+      ? `[KMP 会话健康提醒] 当前会话已达 ${statsLabel}（高危阈值 ${HIGH_STEPS} 步 / ${HIGH_TRANSCRIPT_KB} KB）。请立即停止扩张新文件，仅做最小收尾验证并交付进度，提示用户提交 Git Checkpoint 后执行 /compact 或新开会话。`
+      : `[KMP 会话健康提醒] 当前会话已达 ${statsLabel}（收敛阈值 ${MID_STEPS} 步 / ${MID_TRANSCRIPT_KB} KB）。请只做当前切片的串行收尾与验证（单轮最多 1 次写入 ≤ 200 行），不再新增无关文件。`;
 
   process.stdout.write(
     JSON.stringify({
