@@ -1,0 +1,25 @@
+{
+  "kmp-workflow-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|read_file|view_file|write_file|write_to_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/guard.js",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "kmp-session-health": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/session-health.js",
+        "timeout": 5
+      }
+    ]
+  }
+}
