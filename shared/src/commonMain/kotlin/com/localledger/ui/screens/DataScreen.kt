@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,6 +42,10 @@ fun DataScreen(
     onRequestPasteJson: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    LaunchedEffect(Unit) {
+        controller.agentImport.refreshActiveToken()
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -48,6 +53,11 @@ fun DataScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 0. Cross-Agent import workbench
+        item {
+            AgentImportSection(state = state, controller = controller)
+        }
+
         // 1. Data migration & encrypted backup
         item {
             Card(

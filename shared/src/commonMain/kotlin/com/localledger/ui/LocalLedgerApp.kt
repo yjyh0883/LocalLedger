@@ -47,7 +47,9 @@ import com.localledger.domain.model.Account
 import com.localledger.domain.model.Rule
 import com.localledger.domain.model.Transaction
 import com.localledger.ui.modals.AccountFormDialog
+import com.localledger.ui.modals.AgentBatchReviewModal
 import com.localledger.ui.modals.CategoryFormDialog
+import com.localledger.ui.modals.ClipboardSniffDialog
 import com.localledger.ui.modals.PassphraseDialog
 import com.localledger.ui.modals.PasteJsonImportDialog
 import com.localledger.ui.modals.RuleFormDialog
@@ -282,6 +284,23 @@ fun LocalLedgerApp(controller: LedgerController) {
                 dismissButton = {
                     TextButton(onClick = { quickRulePrompt = null }) { Text("暂不需要") }
                 }
+            )
+        }
+
+        state.clipboardSniffResult?.let { detected ->
+            ClipboardSniffDialog(
+                detected = detected,
+                onDismiss = { controller.agentImport.dismissClipboardSniff() },
+                onConfirm = { controller.agentImport.importFromClipboardSniff() }
+            )
+        }
+
+        state.agentReviewSession?.let { session ->
+            AgentBatchReviewModal(
+                session = session,
+                state = state,
+                controller = controller,
+                onDismiss = { controller.agentImport.dismissReview() }
             )
         }
     }
