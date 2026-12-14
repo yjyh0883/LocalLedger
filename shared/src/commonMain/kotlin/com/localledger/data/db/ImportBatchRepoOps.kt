@@ -262,7 +262,7 @@ internal class ImportBatchRepoOps(
         )
     }
 
-    private fun matchAccountByHint(hint: String?, accounts: List<Account>): String? {
+    internal fun matchAccountByHint(hint: String?, accounts: List<Account>): String? {
         if (hint.isNullOrBlank()) return null
         val normalized = hint.trim()
         accounts.firstOrNull { normalized.contains(it.name, ignoreCase = true) || it.name.contains(normalized, ignoreCase = true) }

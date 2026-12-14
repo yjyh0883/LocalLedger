@@ -13,6 +13,10 @@ import com.localledger.domain.model.MemoryProfile
 import com.localledger.domain.model.Rule
 import com.localledger.domain.model.Transaction
 import com.localledger.domain.model.TxSource
+import com.localledger.domain.protocol.AgentCommitSummary
+import com.localledger.domain.protocol.AgentItemError
+import com.localledger.domain.protocol.AgentReviewSession
+import com.localledger.domain.protocol.ValidatedAgentItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.TimeZone
 
@@ -47,6 +51,7 @@ class LedgerRepository(private val db: AppDatabase) {
     private val accountOps = AccountRepoOps(db)
     private val ruleMemoryOps = RuleMemoryRepoOps(db)
     private val importBatchOps = ImportBatchRepoOps(db, txOps)
+    private val agentImportOps = AgentImportRepoOps(db, txOps, importBatchOps)
     private val backupOps = BackupRepoOps(db, txOps)
 
     suspend fun seedDefaultsIfEmpty(nowEpochMs: Long) {
@@ -155,4 +160,34 @@ class LedgerRepository(private val db: AppDatabase) {
     ): CsvImportSummary = importBatchOps.importCsvContent(csvText, nowEpochMs, timeZone)
 
     suspend fun exportCsvText(): String = importBatchOps.exportCsvText()
+
+    suspend fun prepareAgentJsonReview(
+        rawJson: String,
+        fallbackYear: Int,
+        nowEpochMs: Long,
+        timeZone: TimeZone = TimeZone.currentSystemDefault(),
+        source: TxSource = TxSource.AGENT_JSON
+    ): AgentReviewSession = agentImportOps.prepareAgentJsonReview(
+        rawJson, fallbackYear, nowEpochMs, timeZone, source
+    )
+
+    suspend fun prepareValidatedItemsReview(
+        items: List<ValidatedAgentItem>,
+        agentName: String,
+        externalBatchId: String? = null,
+        parseErrors: List<AgentItemError> = emptyList(),
+        source: TxSource = TxSource.AGENT_JSON,
+        nowEpochMs: Long
+    ): AgentReviewSession = agentImportOps.prepareValidatedItemsReview(
+        items, agentName, externalBatchId, parseErrors, source, nowEpochMs
+    )
+
+    suspend fun commitAgentReviewSession(
+        session: AgentReviewSession,
+        nowEpochMs: Long,
+        timeZone: TimeZone = TimeZone.currentSystemDefault(),
+        learnMemory: Boolean = true
+    ): AgentCommitSummary = agentImportOps.commitAgentReviewSession(
+        session, nowEpochMs, timeZone, learnMemory
+    )
 }
