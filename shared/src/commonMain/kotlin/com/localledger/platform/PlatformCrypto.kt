@@ -3,6 +3,7 @@ package com.localledger.platform
 expect object PlatformCrypto {
     fun aesGcmEncryptWithPassphrase(plaintextUtf8: String, passphrase: String): EncryptedPayload
     fun aesGcmDecryptWithPassphrase(payload: EncryptedPayload, passphrase: String): String
+    fun secureRandomBytes(size: Int): ByteArray
 }
 
 data class EncryptedPayload(

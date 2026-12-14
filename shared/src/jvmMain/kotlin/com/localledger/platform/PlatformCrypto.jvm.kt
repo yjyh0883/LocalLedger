@@ -47,6 +47,11 @@ actual object PlatformCrypto {
         return plainBytes.decodeToString()
     }
 
+    actual fun secureRandomBytes(size: Int): ByteArray {
+        require(size > 0) { "Random byte size must be positive" }
+        return ByteArray(size).also { SecureRandom().nextBytes(it) }
+    }
+
     private fun deriveKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
         val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_BITS)
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")

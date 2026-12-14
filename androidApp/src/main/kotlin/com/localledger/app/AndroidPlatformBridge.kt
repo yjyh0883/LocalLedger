@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
-import android.provider.OpenableColumns
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -17,14 +16,20 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.localledger.platform.IncomingImportPayload
 import com.localledger.platform.PlatformBridge
-import java.nio.charset.Charset
-import java.nio.charset.CodingErrorAction
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicLong
 
 class AndroidPlatformBridge(
     private val activity: FragmentActivity
 ) : PlatformBridge {
     private val prefs = activity.applicationContext.getSharedPreferences("localledger_prefs", Context.MODE_PRIVATE)
+    private val incomingEventSeq = AtomicLong(0L)
+    private val _incomingImport = MutableStateFlow<IncomingImportPayload?>(null)
+    override val incomingImport: StateFlow<IncomingImportPayload?> = _incomingImport.asStateFlow()
     private var speechRecognizer: SpeechRecognizer? = null
 
     private var pendingVoiceCallbacks: Triple<(String) -> Unit, (String) -> Unit, (String) -> Unit>? = null
@@ -60,7 +65,7 @@ class AndroidPlatformBridge(
                 out.write(content.toByteArray(Charsets.UTF_8))
                 out.flush()
             } ?: error("无法打开输出流")
-            queryDisplayName(uri) ?: "已导出文件"
+            queryDisplayName(activity, uri) ?: "已导出文件"
         }
         callback?.invoke(res)
     }
@@ -78,7 +83,7 @@ class AndroidPlatformBridge(
             val bytes = activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: error("无法读取文件内容")
             val text = decodeTextSmart(bytes)
-            val name = queryDisplayName(uri) ?: "imported_file"
+            val name = queryDisplayName(activity, uri) ?: "imported_file"
             name to text
         }
         callback?.invoke(res)
@@ -261,26 +266,18 @@ class AndroidPlatformBridge(
         return clip.getItemAt(0).coerceToText(activity)?.toString()
     }
 
+    override fun consumeIncomingImport() {
+        _incomingImport.value = null
+    }
+
+    fun nextIncomingEventId(): Long = incomingEventSeq.incrementAndGet()
+
+    fun enqueueIncomingImport(payload: IncomingImportPayload) {
+        _incomingImport.value = payload
+    }
+
     fun release() {
         stopVoiceRecognition()
-    }
-
-    private fun queryDisplayName(uri: Uri): String? {
-        return activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
-            }
-    }
-
-    private fun decodeTextSmart(bytes: ByteArray): String {
-        val utf8Decoder = Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-        return runCatching {
-            utf8Decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
-        }.getOrElse {
-            // Fall back to GB18030 for legacy Alipay/WeChat Windows CSV exports.
-            String(bytes, Charset.forName("GB18030"))
-        }
+        consumeIncomingImport()
     }
 }

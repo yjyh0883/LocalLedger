@@ -11,6 +11,7 @@ import com.localledger.domain.model.RuleMatchType
 import com.localledger.domain.model.Transaction
 import com.localledger.domain.model.TxSource
 import com.localledger.domain.model.TxType
+import com.localledger.platform.IncomingImportPayload
 import com.localledger.platform.PlatformBridge
 import com.localledger.ui.state.LedgerController
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
@@ -31,6 +34,7 @@ import kotlin.test.assertTrue
 private class FakePlatformBridge : PlatformBridge {
     override val supportsVoiceInput: Boolean = true
     override val supportsBiometric: Boolean = true
+    override val incomingImport: StateFlow<IncomingImportPayload?> = MutableStateFlow(null)
     var exportedFileName: String? = null
     var exportedContent: String? = null
     var appLock: Boolean = false
@@ -71,6 +75,7 @@ private class FakePlatformBridge : PlatformBridge {
     override fun setSilentVoiceSaveEnabled(enabled: Boolean) { silentVoice = enabled }
     override fun copyToClipboard(label: String, text: String) = Unit
     override fun readClipboardText(): String? = null
+    override fun consumeIncomingImport() = Unit
 }
 
 class Phase2RepositoryAndControllerTest {
