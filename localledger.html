@@ -1,0 +1,1896 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>简账 · LocalLedger — 本地可控的智能记账本</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            emeraldBrand: {
+              50: '#ECFDF5',
+              100: '#D1FAE5',
+              500: '#2EAE67',
+              600: '#259657',
+              700: '#1D7A46',
+            }
+          },
+          fontFamily: {
+            sans: ['"PingFang SC"', '"Hiragino Sans GB"', '"Microsoft YaHei"', 'Inter', 'system-ui', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body {
+      background-color: #E8ECEF;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Inter, system-ui, sans-serif;
+      overscroll-behavior-y: none;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    /* Hide scrollbars cleanly */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Desktop mobile-shell styling, full-screen on mobile */
+    @media (min-width: 640px) {
+      .app-shell {
+        max-width: 430px;
+        height: min(860px, 94vh);
+        margin: 3vh auto;
+        border-radius: 36px;
+        box-shadow: 0 25px 60px -12px rgba(15, 23, 42, 0.22), 0 0 0 8px #1E293B;
+        overflow: hidden;
+      }
+    }
+    @media (max-width: 639px) {
+      body { background-color: #F4F6F8; }
+      .app-shell {
+        width: 100%;
+        height: 100dvh;
+        border-radius: 0;
+      }
+    }
+
+    /* Voice pulse animation */
+    @keyframes pulseRing {
+      0% { transform: scale(0.85); opacity: 0.7; }
+      70% { transform: scale(1.35); opacity: 0; }
+      100% { transform: scale(1.35); opacity: 0; }
+    }
+    .voice-pulse {
+      animation: pulseRing 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    @keyframes waveBar {
+      0%, 100% { height: 8px; }
+      50% { height: 28px; }
+    }
+    .wave-bar { animation: waveBar 0.8s ease-in-out infinite; }
+    .wave-bar:nth-child(2) { animation-delay: 0.15s; }
+    .wave-bar:nth-child(3) { animation-delay: 0.3s; }
+    .wave-bar:nth-child(4) { animation-delay: 0.45s; }
+    .wave-bar:nth-child(5) { animation-delay: 0.2s; }
+
+    /* Modal slide-up */
+    @keyframes slideUp {
+      from { transform: translateY(100%); opacity: 0.6; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .animate-slide-up { animation: slideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1); }
+  </style>
+</head>
+<body class="text-slate-800 antialiased">
+
+  <!-- Main Mobile App Shell -->
+  <div id="app" class="app-shell relative bg-[#F4F6F8] flex flex-col mx-auto">
+
+    <!-- Main Scrollable Content Area -->
+    <main id="main-content" class="flex-1 overflow-y-auto no-scrollbar pb-24"></main>
+
+    <!-- Floating Action Button Cluster (Only visible on 明细 tab) -->
+    <div id="fab-cluster" class="absolute right-4 bottom-20 z-20 flex flex-col items-end gap-2.5 transition-all duration-200">
+      <!-- Secondary Manual Entry -->
+      <button onclick="openManualModal()" class="flex items-center gap-1.5 bg-white text-emeraldBrand-600 border border-emeraldBrand-100 shadow-lg shadow-slate-900/10 px-4 py-2.5 rounded-full text-sm font-semibold active:scale-95 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z"/></svg>
+        记一笔
+      </button>
+      <!-- Primary Voice Entry -->
+      <button onclick="openVoiceModal()" class="flex items-center gap-2 bg-emeraldBrand-500 hover:bg-emeraldBrand-600 text-white shadow-xl shadow-emeraldBrand-500/35 px-4 py-3 rounded-full text-sm font-semibold active:scale-95 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg>
+        语音记账
+      </button>
+    </div>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="absolute bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200/80 px-2 py-1.5 z-30 flex items-center justify-around">
+      <button onclick="switchTab('details')" id="nav-details" class="nav-btn flex flex-col items-center justify-center py-1 px-4 rounded-xl transition">
+        <svg class="w-6 h-6 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        <span class="text-[11px] font-medium">明细</span>
+      </button>
+      <button onclick="switchTab('analytics')" id="nav-analytics" class="nav-btn flex flex-col items-center justify-center py-1 px-4 rounded-xl transition">
+        <svg class="w-6 h-6 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6a7.5 7.5 0 107.5 7.5h-7.5V6z"/><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 10.5H21A7.5 7.5 0 0013.5 3v7.5z"/></svg>
+        <span class="text-[11px] font-medium">统计</span>
+      </button>
+      <button onclick="switchTab('rules')" id="nav-rules" class="nav-btn flex flex-col items-center justify-center py-1 px-4 rounded-xl transition">
+        <svg class="w-6 h-6 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z"/></svg>
+        <span class="text-[11px] font-medium">规则</span>
+      </button>
+      <button onclick="switchTab('data')" id="nav-data" class="nav-btn flex flex-col items-center justify-center py-1 px-4 rounded-xl transition">
+        <svg class="w-6 h-6 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 5.625c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125"/></svg>
+        <span class="text-[11px] font-medium">数据</span>
+      </button>
+    </nav>
+
+    <!-- Modal Overlay Container -->
+    <div id="modal-root" class="hidden absolute inset-0 z-40 bg-slate-900/50 backdrop-blur-[2px] flex items-end justify-center"></div>
+
+    <!-- Toast Container -->
+    <div id="toast-root" class="pointer-events-none absolute top-4 inset-x-4 z-50 flex flex-col items-center gap-2"></div>
+  </div>
+
+<script>
+/* ==========================================================================
+   简账 · LocalLedger — Complete Local-First Bookkeeping Engine
+   ========================================================================== */
+
+const STORAGE_KEYS = {
+  TXS: 'localledger_v1_txs',
+  CATS: 'localledger_v1_cats',
+  RULES: 'localledger_v1_rules',
+  SETTINGS: 'localledger_v1_settings'
+};
+
+// -------------------- Default Categories --------------------
+const DEFAULT_CATEGORIES = [
+  { id: 'cat_food', name: '餐饮', icon: '🍜', color: '#2EAE67', type: 'expense' },
+  { id: 'cat_transport', name: '交通', icon: '🚇', color: '#3B82F6', type: 'expense' },
+  { id: 'cat_shopping', name: '购物', icon: '🛍️', color: '#F59E0B', type: 'expense' },
+  { id: 'cat_bills', name: '生活缴费', icon: '⚡', color: '#8B5CF6', type: 'expense' },
+  { id: 'cat_service', name: '服务', icon: '🧾', color: '#06B6D4', type: 'expense' },
+  { id: 'cat_fun', name: '娱乐', icon: '🎮', color: '#EC4899', type: 'expense' },
+  { id: 'cat_transfer', name: '转账', icon: '🔁', color: '#64748B', type: 'expense' },
+  { id: 'cat_other_exp', name: '其他', icon: '📦', color: '#94A3B8', type: 'expense' },
+  { id: 'cat_salary', name: '工资', icon: '💰', color: '#10B981', type: 'income' },
+  { id: 'cat_side', name: '兼职', icon: '💼', color: '#14B8A6', type: 'income' },
+  { id: 'cat_redpacket', name: '红包转账', icon: '🧧', color: '#EF4444', type: 'income' },
+  { id: 'cat_other_inc', name: '其他入账', icon: '✨', color: '#64748B', type: 'income' }
+];
+
+// -------------------- Default Custom Rules --------------------
+const DEFAULT_RULES = [
+  {
+    id: 'rule_meituan',
+    name: '美团外卖餐饮识别',
+    enabled: true,
+    matchField: 'any',
+    matchType: 'contains',
+    pattern: '美团',
+    minAmount: '',
+    maxAmount: '60',
+    targetCategoryId: 'cat_food',
+    setIncludeInStats: true,
+    customNote: ''
+  },
+  {
+    id: 'rule_transit',
+    name: '公交地铁卡识别',
+    enabled: true,
+    matchField: 'any',
+    matchType: 'regex',
+    pattern: '惠州通|地铁|公交|滴滴|高德打车',
+    minAmount: '',
+    maxAmount: '',
+    targetCategoryId: 'cat_transport',
+    setIncludeInStats: true,
+    customNote: ''
+  },
+  {
+    id: 'rule_ecommerce',
+    name: '电商购物识别',
+    enabled: true,
+    matchField: 'any',
+    matchType: 'regex',
+    pattern: '唯品会|淘宝|京东|拼多多|天猫',
+    minAmount: '',
+    maxAmount: '',
+    targetCategoryId: 'cat_shopping',
+    setIncludeInStats: true,
+    customNote: ''
+  },
+  {
+    id: 'rule_big_transfer',
+    name: '大额转账不计入消费',
+    enabled: true,
+    matchField: 'any',
+    matchType: 'regex',
+    pattern: '转账|红包|还款|信用卡',
+    minAmount: '200',
+    maxAmount: '',
+    targetCategoryId: 'cat_transfer',
+    setIncludeInStats: false,
+    customNote: '内部/大额资金流转'
+  }
+];
+
+// -------------------- Hash Helper for Deduplication --------------------
+function makeDedupHash(date, time, type, amount, merchant) {
+  const raw = `${date}|${time}|${type}|${Number(amount).toFixed(2)}|${(merchant || '').trim()}`;
+  let hash = 0;
+  for (let i = 0; i < raw.length; i++) {
+    hash = ((hash << 5) - hash) + raw.charCodeAt(i);
+    hash |= 0;
+  }
+  return 'h_' + Math.abs(hash).toString(36);
+}
+
+// -------------------- Default Preloaded Realistic Data --------------------
+function buildDefaultTransactions() {
+  const raw = [
+    // 2026-12
+    { date: '2026-12-14', time: '11:31', type: 'expense', categoryId: 'cat_food', amount: 13.00, merchant: '美团平台商户', note: '午饭外卖', source: 'wechat_csv', includeInStats: true, matchedRule: '美团外卖餐饮识别' },
+    { date: '2026-12-14', time: '07:58', type: 'expense', categoryId: 'cat_food', amount: 4.00, merchant: '天天好粥到', note: '早餐', source: 'wechat_csv', includeInStats: true },
+    { date: '2026-12-14', time: '07:48', type: 'expense', categoryId: 'cat_transport', amount: 2.00, merchant: '惠州市惠州通智能卡有限公司', note: '公交通勤', source: 'wechat_csv', includeInStats: true, matchedRule: '公交地铁卡识别' },
+    { date: '2026-12-13', time: '16:58', type: 'expense', categoryId: 'cat_food', amount: 15.00, merchant: '柳螺萱柳州螺蛳粉', note: '加蛋螺蛳粉', source: 'voice', includeInStats: true },
+    { date: '2026-12-13', time: '15:05', type: 'expense', categoryId: 'cat_shopping', amount: 24.00, merchant: '广州唯品会电子商务有限公司', note: '日用品', source: 'wechat_csv', includeInStats: true, matchedRule: '电商购物识别' },
+    { date: '2026-12-13', time: '09:10', type: 'expense', categoryId: 'cat_food', amount: 15.00, merchant: '瑞幸咖啡', note: '生椰拿铁', source: 'manual', includeInStats: true },
+    { date: '2026-12-12', time: '19:20', type: 'expense', categoryId: 'cat_food', amount: 38.50, merchant: '萨莉亚意式餐厅', note: '晚餐', source: 'voice', includeInStats: true },
+    { date: '2026-12-11', time: '08:15', type: 'expense', categoryId: 'cat_transport', amount: 2.00, merchant: '惠州市惠州通智能卡有限公司', note: '上班公交', source: 'wechat_csv', includeInStats: true, matchedRule: '公交地铁卡识别' },
+    { date: '2026-12-10', time: '14:00', type: 'income', categoryId: 'cat_side', amount: 50.00, merchant: '闲鱼二手出物', note: '旧书回血', source: 'manual', includeInStats: true },
+    { date: '2026-12-08', time: '20:10', type: 'expense', categoryId: 'cat_bills', amount: 128.49, merchant: '国家电网电费', note: '11月电费缴纳', source: 'alipay_csv', includeInStats: true },
+    { date: '2026-12-06', time: '18:40', type: 'expense', categoryId: 'cat_shopping', amount: 150.00, merchant: '京东自营旗舰店', note: '冬季保暖内衣', source: 'wechat_csv', includeInStats: true, matchedRule: '电商购物识别' },
+    { date: '2026-12-03', time: '10:05', type: 'expense', categoryId: 'cat_service', amount: 47.00, merchant: '中国移动通信', note: '月度话费充值', source: 'wechat_csv', includeInStats: true },
+
+    // 2026-11 (Matches realistic monthly breakdown including big transfers!)
+    { date: '2026-11-28', time: '18:30', type: 'expense', categoryId: 'cat_transfer', amount: 1178.00, merchant: '微信转账-房租水电分摊', note: '内部/大额资金流转', source: 'wechat_csv', includeInStats: false, matchedRule: '大额转账不计入消费' },
+    { date: '2026-11-25', time: '12:15', type: 'expense', categoryId: 'cat_food', amount: 268.20, merchant: '海底捞火锅', note: '朋友聚餐', source: 'wechat_csv', includeInStats: true },
+    { date: '2026-11-22', time: '19:00', type: 'expense', categoryId: 'cat_food', amount: 196.00, merchant: '美团外卖汇总', note: '本周工作日餐费', source: 'wechat_csv', includeInStats: true },
+    { date: '2026-11-18', time: '12:40', type: 'expense', categoryId: 'cat_food', amount: 160.00, merchant: '盒马鲜生', note: '生鲜食材采购', source: 'alipay_csv', includeInStats: true },
+    { date: '2026-11-15', time: '10:00', type: 'income', categoryId: 'cat_salary', amount: 8500.00, merchant: '月度工资入账', note: '11月薪资', source: 'manual', includeInStats: true },
+    { date: '2026-11-12', time: '21:10', type: 'expense', categoryId: 'cat_shopping', amount: 141.80, merchant: '淘宝天猫超市', note: '双十一洗护日用', source: 'alipay_csv', includeInStats: true, matchedRule: '电商购物识别' },
+    { date: '2026-11-10', time: '08:05', type: 'expense', categoryId: 'cat_transport', amount: 92.00, merchant: '惠州市惠州通智能卡有限公司', note: '本月通勤充值', source: 'wechat_csv', includeInStats: true, matchedRule: '公交地铁卡识别' },
+    { date: '2026-11-08', time: '15:20', type: 'expense', categoryId: 'cat_bills', amount: 80.07, merchant: '自来水公司缴费', note: '水费', source: 'wechat_csv', includeInStats: true },
+    { date: '2026-11-05', time: '14:10', type: 'expense', categoryId: 'cat_service', amount: 28.50, merchant: 'iCloud+ 云存储', note: '月度订阅', source: 'alipay_csv', includeInStats: true },
+    { date: '2026-11-02', time: '16:30', type: 'expense', categoryId: 'cat_other_exp', amount: 20.00, merchant: '社区打印店', note: '资料打印', source: 'manual', includeInStats: true }
+  ];
+
+  return raw.map((item, idx) => ({
+    id: 'tx_init_' + (idx + 1),
+    ...item,
+    dedupHash: makeDedupHash(item.date, item.time, item.type, item.amount, item.merchant)
+  }));
+}
+
+// -------------------- App State --------------------
+let state = {
+  tab: 'details', // 'details' | 'analytics' | 'rules' | 'data'
+  selectedMonth: '2026-12',
+  searchQuery: '',
+  filterCategoryId: 'all',
+  excludeTransfers: true,
+  analyticsType: 'expense', // 'expense' | 'income'
+  analyticsHighlightCat: null,
+  transactions: [],
+  categories: [],
+  rules: [],
+  // Voice modal state
+  voiceListening: false,
+  voiceTranscript: '',
+  voiceParsed: null
+};
+
+function loadState() {
+  try {
+    const savedTxs = localStorage.getItem(STORAGE_KEYS.TXS);
+    const savedCats = localStorage.getItem(STORAGE_KEYS.CATS);
+    const savedRules = localStorage.getItem(STORAGE_KEYS.RULES);
+    state.categories = savedCats ? JSON.parse(savedCats) : structuredClone(DEFAULT_CATEGORIES);
+    state.rules = savedRules ? JSON.parse(savedRules) : structuredClone(DEFAULT_RULES);
+    state.transactions = savedTxs ? JSON.parse(savedTxs) : buildDefaultTransactions();
+  } catch (e) {
+    state.categories = structuredClone(DEFAULT_CATEGORIES);
+    state.rules = structuredClone(DEFAULT_RULES);
+    state.transactions = buildDefaultTransactions();
+  }
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEYS.TXS, JSON.stringify(state.transactions));
+  localStorage.setItem(STORAGE_KEYS.CATS, JSON.stringify(state.categories));
+  localStorage.setItem(STORAGE_KEYS.RULES, JSON.stringify(state.rules));
+}
+
+function getCategory(id) {
+  return state.categories.find(c => c.id === id) || { id: 'cat_other_exp', name: '其他', icon: '📦', color: '#94A3B8', type: 'expense' };
+}
+
+function getAvailableMonths() {
+  const set = new Set(['2026-12', '2026-11']);
+  state.transactions.forEach(t => {
+    if (t.date && t.date.length >= 7) set.add(t.date.slice(0, 7));
+  });
+  return Array.from(set).sort().reverse();
+}
+
+function formatMonthLabel(ym) {
+  const [y, m] = ym.split('-');
+  return `${y}年${parseInt(m, 10)}月`;
+}
+
+function formatDayHeader(dateStr) {
+  if (dateStr === '2026-12-14') return '12月14日 今天';
+  if (dateStr === '2026-12-13') return '12月13日 昨天';
+  const [y, m, d] = dateStr.split('-');
+  const dt = new Date(Number(y), Number(m) - 1, Number(d));
+  const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  return `${parseInt(m, 10)}月${parseInt(d, 10)}日 ${weekdays[dt.getDay()]}`;
+}
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+// -------------------- Toast Notification --------------------
+function showToast(msg, type = 'success') {
+  const root = document.getElementById('toast-root');
+  const el = document.createElement('div');
+  const bg = type === 'error' ? 'bg-rose-600' : type === 'info' ? 'bg-slate-800' : 'bg-emeraldBrand-600';
+  el.className = `${bg} text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 transition-all duration-300 transform translate-y-0 opacity-100`;
+  el.innerHTML = `<span>${escapeHtml(msg)}</span>`;
+  root.appendChild(el);
+  setTimeout(() => {
+    el.classList.add('opacity-0', '-translate-y-2');
+    setTimeout(() => el.remove(), 300);
+  }, 2600);
+}
+
+// -------------------- Rule Engine & Smart Classifier --------------------
+function evaluateRules(txLike) {
+  const merchant = (txLike.merchant || '').trim();
+  const note = (txLike.note || '').trim();
+  const combined = `${merchant} ${note}`.trim();
+  const amount = Number(txLike.amount) || 0;
+
+  // 1. Run User Custom Rules in Priority Order
+  for (const rule of state.rules) {
+    if (!rule.enabled) continue;
+    const targetText = rule.matchField === 'merchant' ? merchant : rule.matchField === 'note' ? note : combined;
+    let textMatched = false;
+
+    try {
+      if (rule.matchType === 'exact') {
+        textMatched = targetText.toLowerCase() === rule.pattern.toLowerCase();
+      } else if (rule.matchType === 'regex') {
+        const re = new RegExp(rule.pattern, 'i');
+        textMatched = re.test(targetText);
+      } else {
+        textMatched = targetText.toLowerCase().includes(rule.pattern.toLowerCase());
+      }
+    } catch (e) {
+      textMatched = false;
+    }
+
+    if (!textMatched) continue;
+
+    if (rule.minAmount !== '' && rule.minAmount !== null && !isNaN(Number(rule.minAmount))) {
+      if (amount < Number(rule.minAmount)) continue;
+    }
+    if (rule.maxAmount !== '' && rule.maxAmount !== null && !isNaN(Number(rule.maxAmount))) {
+      if (amount > Number(rule.maxAmount)) continue;
+    }
+
+    return {
+      matched: true,
+      matchSource: 'rule',
+      ruleName: rule.name,
+      categoryId: rule.targetCategoryId,
+      includeInStats: rule.setIncludeInStats !== false,
+      customNote: rule.customNote || ''
+    };
+  }
+
+  // 2. Fallback Smart Keyword Classifier
+  const type = txLike.type || 'expense';
+  if (type === 'income') {
+    if (/工资|薪资|发薪|奖金/.test(combined)) return { matched: true, matchSource: 'smart', ruleName: '智能语义: 工资', categoryId: 'cat_salary', includeInStats: true };
+    if (/兼职|外快|稿费|闲鱼|二手/.test(combined)) return { matched: true, matchSource: 'smart', ruleName: '智能语义: 兼职', categoryId: 'cat_side', includeInStats: true };
+    if (/红包|转账|报销/.test(combined)) return { matched: true, matchSource: 'smart', ruleName: '智能语义: 红包转账', categoryId: 'cat_redpacket', includeInStats: true };
+    return { matched: false, matchSource: 'default', ruleName: '默认入账', categoryId: 'cat_other_inc', includeInStats: true };
+  }
+
+  const smartMap = [
+    { re: /吃|饭|粉|面|粥|奶茶|咖啡|外卖|餐厅|火锅|烧烤|早餐|午饭|晚饭|瑞幸|星巴克|麦当劳|肯德基|螺蛳粉/, cat: 'cat_food', label: '智能语义: 餐饮' },
+    { re: /地铁|公交|打车|出行|高铁|火车|加油|停车|共享单车/, cat: 'cat_transport', label: '智能语义: 交通' },
+    { re: /买|衣服|鞋|超市|日用|数码|书|快递|百货|商城/, cat: 'cat_shopping', label: '智能语义: 购物' },
+    { re: /电费|水费|燃气|物业|宽带|房租/, cat: 'cat_bills', label: '智能语义: 生活缴费' },
+    { re: /话费|流量|会员|订阅|理发|洗车|充值/, cat: 'cat_service', label: '智能语义: 服务' },
+    { re: /电影|游戏|KTV|门票|旅游|健身/, cat: 'cat_fun', label: '智能语义: 娱乐' },
+    { re: /转账|红包|还款/, cat: 'cat_transfer', label: '智能语义: 转账' }
+  ];
+
+  for (const item of smartMap) {
+    if (item.re.test(combined)) {
+      return { matched: true, matchSource: 'smart', ruleName: item.label, categoryId: item.cat, includeInStats: true };
+    }
+  }
+
+  return { matched: false, matchSource: 'default', ruleName: '默认分类', categoryId: 'cat_other_exp', includeInStats: true };
+}
+
+// -------------------- Chinese Voice / NLP Parser --------------------
+function parseChineseNumber(str) {
+  // Handle spoken "15块5" or "15元5"
+  let m = str.match(/(\d+(?:\.\d+)?)\s*[块元]\s*(\d)?/);
+  if (m) {
+    const base = parseFloat(m[1]);
+    if (m[2] && !m[1].includes('.')) {
+      return parseFloat(`${m[1]}.${m[2]}`);
+    }
+    return base;
+  }
+  // Plain Arabic number
+  m = str.match(/(\d+(?:\.\d+)?)/);
+  if (m) return parseFloat(m[1]);
+
+  // Basic Chinese numeral conversion (e.g., 三十八块, 十二块五, 五百, 两块)
+  const digitMap = { '零': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+  const cnMatch = str.match(/([零一二两三四五六七八九十百千]+)(?:[块元]([一二三四五六七八九]))?/);
+  if (cnMatch) {
+    let cn = cnMatch[1];
+    let total = 0, curr = 0;
+    for (const ch of cn) {
+      if (ch === '十') { total += (curr === 0 ? 1 : curr) * 10; curr = 0; }
+      else if (ch === '百') { total += (curr === 0 ? 1 : curr) * 100; curr = 0; }
+      else if (ch === '千') { total += (curr === 0 ? 1 : curr) * 1000; curr = 0; }
+      else if (digitMap[ch] !== undefined) { curr = digitMap[ch]; }
+    }
+    total += curr;
+    if (cnMatch[2] && digitMap[cnMatch[2]] !== undefined) {
+      total += digitMap[cnMatch[2]] * 0.1;
+    }
+    if (total > 0) return total;
+  }
+  return 0;
+}
+
+function parseVoiceText(text) {
+  const clean = (text || '').trim();
+  const type = /收到|入账|工资|兼职|赚了|报销|退款|进账|发薪/.test(clean) ? 'income' : 'expense';
+  const amount = parseChineseNumber(clean);
+
+  // Date & Time relative to demo "today" 2026-12-14
+  let date = '2026-12-14';
+  if (/昨天|昨晚/.test(clean)) date = '2026-12-13';
+  else if (/前天/.test(clean)) date = '2026-12-12';
+
+  let time = '12:00';
+  if (/早上|早晨|清晨|早饭|早餐/.test(clean)) time = '08:15';
+  else if (/中午|午饭|午餐/.test(clean)) time = '12:20';
+  else if (/下午/.test(clean)) time = '15:30';
+  else if (/晚上|昨晚|晚饭|晚餐|夜宵/.test(clean)) time = '20:00';
+  else {
+    const now = new Date();
+    time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  }
+
+  // Extract merchant / description by removing time, amount, filler words
+  let merchant = clean
+    .replace(/今天|昨天|前天|昨晚|早上|中午|下午|晚上/g, '')
+    .replace(/(\d+(?:\.\d+)?)\s*[块元毛角分]?(\d)?/g, '')
+    .replace(/[零一二两三四五六七八九十百千]+[块元][一二三四五六七八九]?/g, '')
+    .replace(/花了|消费了|消费|支付了|付了|一共|总共|收到|入账|块钱|块|元/g, '')
+    .replace(/[，。！？,.!?]/g, '')
+    .trim();
+
+  if (!merchant) merchant = type === 'income' ? '语音入账' : '语音消费';
+
+  const evalRes = evaluateRules({ merchant, note: clean, amount, type });
+  return {
+    type,
+    amount: amount || 0,
+    date,
+    time,
+    merchant,
+    note: evalRes.customNote || clean,
+    categoryId: evalRes.categoryId,
+    includeInStats: evalRes.includeInStats,
+    matchSource: evalRes.matchSource,
+    ruleName: evalRes.ruleName
+  };
+}
+
+// -------------------- Navigation & Rendering --------------------
+function switchTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.classList.remove('text-emeraldBrand-600');
+    btn.classList.add('text-slate-400');
+  });
+  const active = document.getElementById('nav-' + tab);
+  if (active) {
+    active.classList.remove('text-slate-400');
+    active.classList.add('text-emeraldBrand-600');
+  }
+  const fab = document.getElementById('fab-cluster');
+  if (tab === 'details') {
+    fab.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-4');
+  } else {
+    fab.classList.add('opacity-0', 'pointer-events-none', 'translate-y-4');
+  }
+  render();
+}
+
+function render() {
+  const main = document.getElementById('main-content');
+  if (state.tab === 'details') main.innerHTML = renderDetailsTab();
+  else if (state.tab === 'analytics') main.innerHTML = renderAnalyticsTab();
+  else if (state.tab === 'rules') main.innerHTML = renderRulesTab();
+  else if (state.tab === 'data') main.innerHTML = renderDataTab();
+}
+
+// ==================== 1. 明细 TAB ====================
+function renderDetailsTab() {
+  const months = getAvailableMonths();
+  const monthTxs = state.transactions.filter(t => t.date.startsWith(state.selectedMonth));
+
+  // Monthly totals
+  let totalExpense = 0, totalIncome = 0, excludedCount = 0;
+  monthTxs.forEach(t => {
+    if (state.excludeTransfers && t.includeInStats === false) {
+      excludedCount++;
+      return;
+    }
+    if (t.type === 'expense') totalExpense += Number(t.amount);
+    else totalIncome += Number(t.amount);
+  });
+
+  // Apply search & category filter
+  const q = state.searchQuery.trim().toLowerCase();
+  const filtered = monthTxs.filter(t => {
+    if (state.filterCategoryId !== 'all' && t.categoryId !== state.filterCategoryId) return false;
+    if (q && !(t.merchant.toLowerCase().includes(q) || (t.note || '').toLowerCase().includes(q))) return false;
+    return true;
+  }).sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
+
+  // Group by day
+  const groups = {};
+  filtered.forEach(t => {
+    if (!groups[t.date]) groups[t.date] = [];
+    groups[t.date].push(t);
+  });
+  const sortedDates = Object.keys(groups).sort().reverse();
+
+  // Used categories in this month for quick pills
+  const usedCatIds = Array.from(new Set(monthTxs.map(t => t.categoryId)));
+
+  const sourceLabel = {
+    voice: { text: '语音', cls: 'bg-emeraldBrand-50 text-emeraldBrand-600' },
+    wechat_csv: { text: '微信导入', cls: 'bg-green-50 text-green-700' },
+    alipay_csv: { text: '支付宝', cls: 'bg-blue-50 text-blue-600' },
+    manual: { text: '手动', cls: 'bg-slate-100 text-slate-500' }
+  };
+
+  return `
+    <!-- Top Emerald Header -->
+    <div class="bg-emeraldBrand-500 text-white px-4 pt-5 pb-4 rounded-b-[24px] shadow-md">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <span class="text-lg font-bold tracking-tight">简账</span>
+          <span class="text-[11px] bg-white/20 px-2 py-0.5 rounded-full font-medium">LocalLedger</span>
+        </div>
+        <button onclick="toggleExcludeTransfers()" class="flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full transition ${state.excludeTransfers ? 'bg-white text-emeraldBrand-700 font-semibold' : 'bg-white/20 text-white'}">
+          <span>${state.excludeTransfers ? '✓ 已剔除内部转账' : '含内部转账'}</span>
+        </button>
+      </div>
+
+      <!-- Month Selector + Totals -->
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <select onchange="changeMonth(this.value)" class="bg-white/20 text-white text-sm font-semibold px-3 py-1.5 rounded-xl outline-none cursor-pointer">
+          ${months.map(m => `<option value="${m}" class="text-slate-800" ${m === state.selectedMonth ? 'selected' : ''}>${formatMonthLabel(m)}</option>`).join('')}
+        </select>
+        <div class="flex items-center gap-3 text-right tabular-nums">
+          <div>
+            <div class="text-[11px] text-white/80">总支出</div>
+            <div class="text-base font-bold">¥${totalExpense.toFixed(2)}</div>
+          </div>
+          <div class="w-px h-6 bg-white/25"></div>
+          <div>
+            <div class="text-[11px] text-white/80">总入账</div>
+            <div class="text-base font-bold">¥${totalIncome.toFixed(2)}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Search Bar -->
+      <div class="relative">
+        <svg class="w-4 h-4 text-white/70 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+        <input type="text" value="${escapeHtml(state.searchQuery)}" oninput="updateSearch(this.value)" placeholder="搜索商户名、商品或备注..." class="w-full bg-white/20 placeholder-white/70 text-white text-xs pl-9 pr-8 py-2 rounded-xl outline-none focus:bg-white/25 transition" />
+        ${state.searchQuery ? `<button onclick="updateSearch('')" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/80 text-xs">✕</button>` : ''}
+      </div>
+    </div>
+
+    <!-- Category Filter Pills -->
+    <div class="px-4 pt-3 pb-1 flex items-center gap-2 overflow-x-auto no-scrollbar">
+      <button onclick="setFilterCategory('all')" class="shrink-0 text-xs px-3 py-1.5 rounded-full font-medium transition ${state.filterCategoryId === 'all' ? 'bg-emeraldBrand-500 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200/80'}">全部类型</button>
+      ${usedCatIds.map(cid => {
+        const c = getCategory(cid);
+        const active = state.filterCategoryId === cid;
+        return `<button onclick="setFilterCategory('${cid}')" class="shrink-0 text-xs px-3 py-1.5 rounded-full font-medium transition ${active ? 'bg-emeraldBrand-500 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200/80'}">${c.icon} ${escapeHtml(c.name)}</button>`;
+      }).join('')}
+    </div>
+
+    <!-- Day Grouped Cards -->
+    <div class="px-4 py-2 space-y-3">
+      ${sortedDates.length === 0 ? `
+        <div class="bg-white rounded-2xl p-8 text-center shadow-sm border border-slate-100 mt-4">
+          <div class="text-3xl mb-2">📒</div>
+          <div class="text-sm font-medium text-slate-600">暂无符合条件的账单记录</div>
+          <div class="text-xs text-slate-400 mt-1">点击右下角「语音记账」或「记一笔」快速开始</div>
+        </div>
+      ` : sortedDates.map(dateStr => {
+        const dayTxs = groups[dateStr];
+        const dayExp = dayTxs.filter(t => t.type === 'expense' && (!state.excludeTransfers || t.includeInStats !== false)).reduce((s, t) => s + Number(t.amount), 0);
+        const dayInc = dayTxs.filter(t => t.type === 'income' && (!state.excludeTransfers || t.includeInStats !== false)).reduce((s, t) => s + Number(t.amount), 0);
+        return `
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+            <div class="px-4 py-2.5 bg-slate-50/70 border-b border-slate-100 flex items-center justify-between">
+              <span class="text-xs font-semibold text-slate-700">${formatDayHeader(dateStr)}</span>
+              <div class="flex items-center gap-3 text-[11px] text-slate-500 tabular-nums">
+                <span><span class="inline-block bg-slate-200/80 text-slate-600 px-1 rounded mr-1">出</span>${dayExp.toFixed(2)}</span>
+                <span><span class="inline-block bg-slate-200/80 text-slate-600 px-1 rounded mr-1">入</span>${dayInc.toFixed(2)}</span>
+              </div>
+            </div>
+            <div class="divide-y divide-slate-100">
+              ${dayTxs.map(t => {
+                const c = getCategory(t.categoryId);
+                const src = sourceLabel[t.source] || sourceLabel.manual;
+                return `
+                  <div onclick="openEditTxModal('${t.id}')" class="px-4 py-3 flex items-center gap-3 active:bg-slate-50 cursor-pointer transition">
+                    <div class="w-10 h-10 rounded-full flex items-center justify-center text-lg shrink-0" style="background-color: ${c.color}18">
+                      ${c.icon}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-sm font-semibold text-slate-800 truncate">${escapeHtml(c.name)}</span>
+                        <span class="text-[10px] px-1.5 py-0.5 rounded font-medium ${src.cls}">${src.text}</span>
+                        ${t.matchedRule ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-medium truncate max-w-[90px]">规则</span>` : ''}
+                        ${t.includeInStats === false ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">不计统计</span>` : ''}
+                      </div>
+                      <div class="text-xs text-slate-400 truncate mt-0.5">
+                        ${t.time} · ${escapeHtml(t.merchant)}${t.note && t.note !== t.merchant ? ` · ${escapeHtml(t.note)}` : ''}
+                      </div>
+                    </div>
+                    <div class="text-right tabular-nums shrink-0">
+                      <div class="text-sm font-bold ${t.type === 'income' ? 'text-emeraldBrand-600' : 'text-slate-800'} ${t.includeInStats === false ? 'line-through opacity-50' : ''}">
+                        ${t.type === 'income' ? '+' : '-'}${Number(t.amount).toFixed(2)}
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+// ==================== 2. 统计 TAB ====================
+function renderAnalyticsTab() {
+  const months = getAvailableMonths();
+  const monthTxs = state.transactions.filter(t =>
+    t.date.startsWith(state.selectedMonth) &&
+    t.type === state.analyticsType &&
+    (!state.excludeTransfers || t.includeInStats !== false)
+  );
+
+  const total = monthTxs.reduce((s, t) => s + Number(t.amount), 0);
+
+  // Aggregate by category
+  const catMap = {};
+  monthTxs.forEach(t => {
+    catMap[t.categoryId] = (catMap[t.categoryId] || 0) + Number(t.amount);
+  });
+  const ranked = Object.entries(catMap)
+    .map(([cid, amt]) => ({ cat: getCategory(cid), amount: amt, pct: total > 0 ? (amt / total) * 100 : 0 }))
+    .sort((a, b) => b.amount - a.amount);
+
+  // Build SVG Donut Chart
+  const radius = 56;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  const donutSegments = ranked.map(item => {
+    const dash = (item.pct / 100) * circumference;
+    const isHighlighted = state.analyticsHighlightCat === item.cat.id;
+    const seg = `<circle cx="75" cy="75" r="${radius}" fill="transparent" stroke="${item.cat.color}" stroke-width="${isHighlighted ? 22 : 18}" stroke-dasharray="${dash} ${circumference - dash}" stroke-dashoffset="${-offset}" class="cursor-pointer transition-all duration-300" onclick="toggleAnalyticsHighlight('${item.cat.id}')"></circle>`;
+    offset += dash;
+    return seg;
+  }).join('');
+
+  // Daily trend for selected month (last 14 active days or days 1..31 compact)
+  const dayMap = {};
+  monthTxs.forEach(t => {
+    const d = parseInt(t.date.slice(8, 10), 10);
+    dayMap[d] = (dayMap[d] || 0) + Number(t.amount);
+  });
+  const maxDayAmt = Math.max(1, ...Object.values(dayMap));
+  const daysArray = Array.from({ length: 31 }, (_, i) => i + 1);
+
+  const highlightedTxs = state.analyticsHighlightCat
+    ? monthTxs.filter(t => t.categoryId === state.analyticsHighlightCat).sort((a, b) => b.amount - a.amount)
+    : [];
+
+  return `
+    <div class="bg-emeraldBrand-500 text-white px-4 pt-5 pb-6 rounded-b-[24px] shadow-md">
+      <div class="flex items-center justify-between mb-4">
+        <select onchange="changeMonth(this.value)" class="bg-white/20 text-white text-sm font-semibold px-3 py-1.5 rounded-xl outline-none">
+          ${months.map(m => `<option value="${m}" class="text-slate-800" ${m === state.selectedMonth ? 'selected' : ''}>${formatMonthLabel(m)}</option>`).join('')}
+        </select>
+        <div class="flex bg-white/20 p-0.5 rounded-xl text-xs font-semibold">
+          <button onclick="setAnalyticsType('expense')" class="px-3 py-1 rounded-lg transition ${state.analyticsType === 'expense' ? 'bg-white text-emeraldBrand-600' : 'text-white'}">支出</button>
+          <button onclick="setAnalyticsType('income')" class="px-3 py-1 rounded-lg transition ${state.analyticsType === 'income' ? 'bg-white text-emeraldBrand-600' : 'text-white'}">入账</button>
+        </div>
+      </div>
+
+      <div class="flex items-end justify-between">
+        <div>
+          <div class="text-xs text-white/80 mb-1">共${state.analyticsType === 'expense' ? '支出' : '入账'} (${monthTxs.length}笔)</div>
+          <div class="text-3xl font-bold tabular-nums">¥${total.toFixed(2)}</div>
+        </div>
+        <button onclick="toggleExcludeTransfers()" class="text-[11px] px-2.5 py-1 rounded-full transition ${state.excludeTransfers ? 'bg-white text-emeraldBrand-700 font-semibold' : 'bg-white/20 text-white'}">
+          ${state.excludeTransfers ? '✓ 已剔除内部转账' : '包含内部转账'}
+        </button>
+      </div>
+    </div>
+
+    <div class="px-4 py-4 space-y-4">
+      <!-- Donut Chart Card -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-slate-800">${state.analyticsType === 'expense' ? '支出构成' : '入账构成'}</h3>
+          <span class="text-[11px] text-slate-400">点击分类可筛选明细</span>
+        </div>
+
+        ${ranked.length === 0 ? `
+          <div class="py-8 text-center text-xs text-slate-400">本月暂无${state.analyticsType === 'expense' ? '支出' : '入账'}数据</div>
+        ` : `
+          <div class="flex items-center justify-center gap-5 my-2">
+            <div class="relative w-[150px] h-[150px] shrink-0">
+              <svg viewBox="0 0 150 150" class="w-full h-full -rotate-90">
+                <circle cx="75" cy="75" r="${radius}" fill="transparent" stroke="#F1F5F9" stroke-width="18"></circle>
+                ${donutSegments}
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span class="text-[10px] text-slate-400">${state.analyticsHighlightCat ? getCategory(state.analyticsHighlightCat).name : '总计'}</span>
+                <span class="text-xs font-bold text-slate-800 tabular-nums">¥${(state.analyticsHighlightCat ? (catMap[state.analyticsHighlightCat] || 0) : total).toFixed(0)}</span>
+              </div>
+            </div>
+            <div class="flex-1 space-y-1.5 min-w-0">
+              ${ranked.slice(0, 5).map(item => `
+                <div onclick="toggleAnalyticsHighlight('${item.cat.id}')" class="flex items-center justify-between text-xs cursor-pointer p-1 rounded-lg ${state.analyticsHighlightCat === item.cat.id ? 'bg-emeraldBrand-50 font-semibold' : ''}">
+                  <div class="flex items-center gap-1.5 truncate">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${item.cat.color}"></span>
+                    <span class="truncate text-slate-700">${escapeHtml(item.cat.name)}</span>
+                  </div>
+                  <span class="tabular-nums text-slate-500 ml-2">${item.pct.toFixed(1)}%</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Ranked Horizontal Progress Bars -->
+          <div class="mt-4 pt-3 border-t border-slate-100 space-y-3">
+            ${ranked.map(item => `
+              <div onclick="toggleAnalyticsHighlight('${item.cat.id}')" class="cursor-pointer p-1.5 rounded-xl transition ${state.analyticsHighlightCat === item.cat.id ? 'bg-emeraldBrand-50/70 ring-1 ring-emeraldBrand-200' : 'hover:bg-slate-50'}">
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <div class="flex items-center gap-2">
+                    <span>${item.cat.icon}</span>
+                    <span class="font-medium text-slate-700">${escapeHtml(item.cat.name)}</span>
+                    <span class="text-[11px] text-slate-400">${item.pct.toFixed(1)}%</span>
+                  </div>
+                  <span class="font-bold text-slate-800 tabular-nums">¥${item.amount.toFixed(2)}</span>
+                </div>
+                <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div class="h-full rounded-full transition-all duration-500" style="width: ${Math.max(2, item.pct)}%; background-color: ${item.cat.color}"></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+
+      ${state.analyticsHighlightCat ? `
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-emeraldBrand-200">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-emeraldBrand-700">${getCategory(state.analyticsHighlightCat).icon} ${escapeHtml(getCategory(state.analyticsHighlightCat).name)} 明细 (${highlightedTxs.length}笔)</span>
+            <button onclick="toggleAnalyticsHighlight(null)" class="text-[11px] text-slate-400">清除筛选 ✕</button>
+          </div>
+          <div class="divide-y divide-slate-100">
+            ${highlightedTxs.map(t => `
+              <div onclick="openEditTxModal('${t.id}')" class="py-2 flex items-center justify-between text-xs cursor-pointer">
+                <div>
+                  <div class="font-medium text-slate-700">${escapeHtml(t.merchant)}</div>
+                  <div class="text-[11px] text-slate-400">${t.date} ${t.time}</div>
+                </div>
+                <div class="font-bold tabular-nums text-slate-800">¥${Number(t.amount).toFixed(2)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- Daily Trend Mini Bar Chart -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-slate-800">每日${state.analyticsType === 'expense' ? '消费' : '入账'}趋势</h3>
+          <span class="text-[11px] text-slate-400 tabular-nums">峰值 ¥${maxDayAmt.toFixed(0)}</span>
+        </div>
+        <div class="flex items-end gap-[3px] h-24 pt-2">
+          ${daysArray.map(d => {
+            const val = dayMap[d] || 0;
+            const h = val > 0 ? Math.max(8, Math.round((val / maxDayAmt) * 100)) : 4;
+            return `
+              <div class="flex-1 flex flex-col items-center justify-end h-full group relative">
+                <div class="w-full rounded-t-sm transition-all ${val > 0 ? 'bg-emeraldBrand-500' : 'bg-slate-100'}" style="height: ${h}%" title="${d}日: ¥${val.toFixed(2)}"></div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        <div class="flex justify-between text-[10px] text-slate-400 mt-1.5 tabular-nums">
+          <span>1日</span><span>10日</span><span>20日</span><span>31日</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ==================== 3. 规则 TAB ====================
+function renderRulesTab() {
+  return `
+    <div class="bg-emeraldBrand-500 text-white px-4 pt-5 pb-5 rounded-b-[24px] shadow-md">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-bold">智能规则引擎</h2>
+          <p class="text-xs text-white/80 mt-0.5">按优先级自动分类与适配个性化记账习惯</p>
+        </div>
+        <button onclick="openRuleModal()" class="bg-white text-emeraldBrand-600 text-xs font-bold px-3 py-2 rounded-xl shadow-sm active:scale-95 transition">+ 新建规则</button>
+      </div>
+    </div>
+
+    <div class="px-4 py-4 space-y-4">
+      <!-- Rule Test Sandbox -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+        <div class="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
+          <span>🧪 规则测试沙盒</span>
+          <span class="text-[10px] font-normal text-slate-400">输入商户/账单文本实时验证命中结果</span>
+        </div>
+        <div class="flex gap-2 mb-2">
+          <input id="sandbox-text" type="text" oninput="runRuleSandbox()" placeholder="例如：美团外卖 / 唯品会 / 微信转账" class="flex-1 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-emeraldBrand-500" />
+          <input id="sandbox-amount" type="number" oninput="runRuleSandbox()" placeholder="金额" class="w-20 text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 outline-none focus:border-emeraldBrand-500 tabular-nums" />
+        </div>
+        <div id="sandbox-result" class="text-xs text-slate-500 bg-slate-50 rounded-xl px-3 py-2">
+          输入任意商户名称或金额查看命中的分类规则...
+        </div>
+      </div>
+
+      <!-- One-Click Re-apply All Rules -->
+      <button onclick="reapplyAllRules()" class="w-full bg-emeraldBrand-50 hover:bg-emeraldBrand-100 text-emeraldBrand-700 border border-emeraldBrand-200 font-semibold text-xs py-3 rounded-2xl flex items-center justify-center gap-2 active:scale-[0.99] transition">
+        <span>⚡ 一键重算所有历史账单 (${state.transactions.length}笔)</span>
+      </button>
+
+      <!-- Priority Rules List -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between px-1">
+          <span class="text-xs font-bold text-slate-600">自定义规则列表 (${state.rules.length})</span>
+          <span class="text-[11px] text-slate-400">数字越小优先级越高</span>
+        </div>
+        ${state.rules.map((r, idx) => {
+          const c = getCategory(r.targetCategoryId);
+          return `
+            <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 ${r.enabled ? '' : 'opacity-60'}">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-[10px] font-bold bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">#${idx + 1}</span>
+                    <span class="text-sm font-bold text-slate-800 truncate">${escapeHtml(r.name)}</span>
+                  </div>
+                  <div class="text-[11px] text-slate-500 mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span class="bg-slate-100 px-1.5 py-0.5 rounded font-mono">${r.matchType}: ${escapeHtml(r.pattern)}</span>
+                    ${r.minAmount !== '' ? `<span class="bg-slate-100 px-1.5 py-0.5 rounded">≥¥${r.minAmount}</span>` : ''}
+                    ${r.maxAmount !== '' ? `<span class="bg-slate-100 px-1.5 py-0.5 rounded">≤¥${r.maxAmount}</span>` : ''}
+                    <span>→</span>
+                    <span class="px-1.5 py-0.5 rounded font-medium" style="background:${c.color}18; color:${c.color}">${c.icon} ${escapeHtml(c.name)}</span>
+                    ${r.setIncludeInStats === false ? `<span class="bg-rose-50 text-rose-600 px-1.5 py-0.5 rounded">不计入消费</span>` : ''}
+                  </div>
+                </div>
+                <button onclick="toggleRuleEnabled('${r.id}')" class="w-10 h-5 rounded-full transition relative shrink-0 ${r.enabled ? 'bg-emeraldBrand-500' : 'bg-slate-300'}">
+                  <span class="w-4 h-4 bg-white rounded-full absolute top-0.5 transition-all ${r.enabled ? 'left-5' : 'left-0.5'}"></span>
+                </button>
+              </div>
+              <div class="flex items-center justify-end gap-2 mt-2.5 pt-2 border-t border-slate-100 text-[11px]">
+                <button onclick="moveRule(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-2 py-1 rounded bg-slate-50 text-slate-600 disabled:opacity-30">上移</button>
+                <button onclick="moveRule(${idx}, 1)" ${idx === state.rules.length - 1 ? 'disabled' : ''} class="px-2 py-1 rounded bg-slate-50 text-slate-600 disabled:opacity-30">下移</button>
+                <button onclick="openRuleModal('${r.id}')" class="px-2 py-1 rounded bg-emeraldBrand-50 text-emeraldBrand-700 font-medium">编辑</button>
+                <button onclick="deleteRule('${r.id}')" class="px-2 py-1 rounded bg-rose-50 text-rose-600">删除</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <!-- Custom Category Manager -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-bold text-slate-700">自定义分类管理 (${state.categories.length})</span>
+          <button onclick="openCategoryModal()" class="text-xs text-emeraldBrand-600 font-semibold">+ 新增分类</button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          ${state.categories.map(c => `
+            <div class="flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-xl border border-slate-100 bg-slate-50">
+              <span>${c.icon}</span>
+              <span class="font-medium text-slate-700">${escapeHtml(c.name)}</span>
+              <span class="text-[10px] text-slate-400">${c.type === 'income' ? '入' : '出'}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ==================== 4. 数据与迁移 TAB ====================
+function renderDataTab() {
+  return `
+    <div class="bg-emeraldBrand-500 text-white px-4 pt-5 pb-5 rounded-b-[24px] shadow-md">
+      <h2 class="text-lg font-bold">数据可控与换机迁移</h2>
+      <p class="text-xs text-white/80 mt-0.5">100% 本地存储 · 零微信生态绑定 · 随时导出完整迁移包</p>
+    </div>
+
+    <div class="px-4 py-4 space-y-4">
+      <!-- Local Storage Status Card -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-bold text-slate-700">本地数据库状态</span>
+          <span class="text-[10px] bg-emeraldBrand-50 text-emeraldBrand-700 font-semibold px-2 py-0.5 rounded-full">🔒 100% 离线本地隐私</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-slate-50 rounded-xl p-2.5">
+            <div class="text-lg font-bold text-slate-800 tabular-nums">${state.transactions.length}</div>
+            <div class="text-[11px] text-slate-400">本地账单</div>
+          </div>
+          <div class="bg-slate-50 rounded-xl p-2.5">
+            <div class="text-lg font-bold text-slate-800 tabular-nums">${state.rules.length}</div>
+            <div class="text-[11px] text-slate-400">智能规则</div>
+          </div>
+          <div class="bg-slate-50 rounded-xl p-2.5">
+            <div class="text-lg font-bold text-slate-800 tabular-nums">${state.categories.length}</div>
+            <div class="text-[11px] text-slate-400">分类标签</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Batch Import Card -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
+        <div>
+          <h3 class="text-sm font-bold text-slate-800">批量导入旧账单</h3>
+          <p class="text-[11px] text-slate-400 mt-0.5">支持微信支付官方 CSV（自动跳过16行表头并去重）、支付宝 CSV、及本应用 JSON 完整备份恢复</p>
+        </div>
+
+        <!-- One-click Demo WeChat CSV Import -->
+        <button onclick="importDemoWeChatCSV()" class="w-full bg-emeraldBrand-500 hover:bg-emeraldBrand-600 text-white font-semibold text-xs py-3 rounded-xl shadow-md shadow-emeraldBrand-500/20 active:scale-[0.99] transition flex items-center justify-center gap-2">
+          <span>📥 一键导入模拟微信账单 CSV（体验解析+规则+去重）</span>
+        </button>
+
+        <!-- File Upload Dropzone -->
+        <label class="block border-2 border-dashed border-slate-200 hover:border-emeraldBrand-400 rounded-xl p-4 text-center cursor-pointer transition bg-slate-50/50">
+          <input type="file" accept=".csv,.json" onchange="handleFileImport(event)" class="hidden" />
+          <div class="text-xl mb-1">📂</div>
+          <div class="text-xs font-semibold text-slate-700">点击选择微信/支付宝 CSV 或 JSON 备份文件</div>
+          <div class="text-[10px] text-slate-400 mt-0.5">所有解析均在本地浏览器完成，不上传任何服务器</div>
+        </label>
+      </div>
+
+      <!-- Export & Device Migration Card -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-2.5">
+        <div>
+          <h3 class="text-sm font-bold text-slate-800">完整导出与换机迁移</h3>
+          <p class="text-[11px] text-slate-400 mt-0.5">换手机时导出 JSON 迁移包，在新设备一键恢复全部账单、分类与规则</p>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <button onclick="exportFullJSON()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold py-2.5 px-3 rounded-xl active:scale-95 transition">
+            📦 导出迁移包 (.json)
+          </button>
+          <button onclick="exportCSV()" class="bg-emeraldBrand-50 hover:bg-emeraldBrand-100 text-emeraldBrand-700 border border-emeraldBrand-200 text-xs font-semibold py-2.5 px-3 rounded-xl active:scale-95 transition">
+            📊 导出表格 (.csv)
+          </button>
+        </div>
+      </div>
+
+      <!-- Reset / Danger Zone -->
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex items-center justify-between">
+        <div>
+          <div class="text-xs font-bold text-slate-700">重置演示数据</div>
+          <div class="text-[11px] text-slate-400">恢复初始 2026年11月-12月 账单与规则</div>
+        </div>
+        <button onclick="openResetConfirmModal()" class="text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-xl transition">重置</button>
+      </div>
+    </div>
+  `;
+}
+
+// ==================== Actions & Event Handlers ====================
+function changeMonth(ym) {
+  state.selectedMonth = ym;
+  state.analyticsHighlightCat = null;
+  render();
+}
+function updateSearch(val) {
+  state.searchQuery = val;
+  render();
+}
+function setFilterCategory(cid) {
+  state.filterCategoryId = cid;
+  render();
+}
+function toggleExcludeTransfers() {
+  state.excludeTransfers = !state.excludeTransfers;
+  render();
+}
+function setAnalyticsType(type) {
+  state.analyticsType = type;
+  state.analyticsHighlightCat = null;
+  render();
+}
+function toggleAnalyticsHighlight(cid) {
+  state.analyticsHighlightCat = state.analyticsHighlightCat === cid ? null : cid;
+  render();
+}
+
+function runRuleSandbox() {
+  const txt = document.getElementById('sandbox-text')?.value || '';
+  const amt = document.getElementById('sandbox-amount')?.value || 0;
+  const out = document.getElementById('sandbox-result');
+  if (!out) return;
+  if (!txt.trim()) {
+    out.innerHTML = '输入任意商户名称或金额查看命中的分类规则...';
+    return;
+  }
+  const res = evaluateRules({ merchant: txt, note: txt, amount: Number(amt), type: 'expense' });
+  const c = getCategory(res.categoryId);
+  out.innerHTML = `
+    <div class="flex items-center justify-between">
+      <span>命中：<strong class="text-emeraldBrand-700">${escapeHtml(res.ruleName)}</strong></span>
+      <span class="px-2 py-0.5 rounded-full font-semibold" style="background:${c.color}20; color:${c.color}">${c.icon} ${escapeHtml(c.name)}</span>
+    </div>
+    ${res.includeInStats === false ? '<div class="text-[11px] text-rose-600 mt-1">⚡ 该笔将被标记为「不计入真实消费统计」</div>' : ''}
+  `;
+}
+
+function toggleRuleEnabled(id) {
+  const r = state.rules.find(x => x.id === id);
+  if (r) {
+    r.enabled = !r.enabled;
+    saveState();
+    render();
+  }
+}
+
+function moveRule(idx, dir) {
+  const target = idx + dir;
+  if (target < 0 || target >= state.rules.length) return;
+  const tmp = state.rules[idx];
+  state.rules[idx] = state.rules[target];
+  state.rules[target] = tmp;
+  saveState();
+  render();
+}
+
+function deleteRule(id) {
+  state.rules = state.rules.filter(r => r.id !== id);
+  saveState();
+  showToast('规则已删除', 'info');
+  render();
+}
+
+function reapplyAllRules() {
+  let updated = 0;
+  state.transactions.forEach(t => {
+    const res = evaluateRules(t);
+    if (res.matchSource === 'rule') {
+      const changed = t.categoryId !== res.categoryId || t.includeInStats !== res.includeInStats || t.matchedRule !== res.ruleName;
+      if (changed) {
+        t.categoryId = res.categoryId;
+        t.includeInStats = res.includeInStats;
+        t.matchedRule = res.ruleName;
+        if (res.customNote && !t.note) t.note = res.customNote;
+        updated++;
+      }
+    }
+  });
+  saveState();
+  showToast(`重算完成：共更新了 ${updated} 笔历史账单`);
+  render();
+}
+
+// ==================== Modals Infrastructure ====================
+function openModal(html) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = html;
+  root.classList.remove('hidden');
+}
+
+function closeModal() {
+  stopSpeechRecognition();
+  const root = document.getElementById('modal-root');
+  root.classList.add('hidden');
+  root.innerHTML = '';
+}
+
+// ==================== VOICE BOOKKEEPING MODAL ====================
+let recognition = null;
+
+function openVoiceModal() {
+  state.voiceTranscript = '';
+  state.voiceParsed = null;
+  state.voiceListening = false;
+
+  const chips = [
+    '中午吃螺蛳粉花了15块5',
+    '早上坐地铁2元',
+    '昨晚唯品会买衣服89.9',
+    '收到兼职入账500块',
+    '美团点外卖26.5元'
+  ];
+
+  openModal(`
+    <div class="bg-white w-full rounded-t-[28px] p-5 pb-6 animate-slide-up max-h-[88%] overflow-y-auto no-scrollbar">
+      <div class="flex items-center justify-between mb-4">
+        <div class="flex items-center gap-2">
+          <span class="text-base font-bold text-slate-800">🎙️ 语音快速记账</span>
+          <span class="text-[10px] bg-emeraldBrand-50 text-emeraldBrand-700 px-2 py-0.5 rounded-full font-semibold">中文 NLP + 规则引擎</span>
+        </div>
+        <button onclick="closeModal()" class="w-7 h-7 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-sm">✕</button>
+      </div>
+
+      <!-- Mic Trigger Area -->
+      <div class="flex flex-col items-center py-3">
+        <div class="relative flex items-center justify-center">
+          <div id="voice-ring" class="hidden absolute w-20 h-20 rounded-full bg-emeraldBrand-400 voice-pulse"></div>
+          <button id="voice-mic-btn" onclick="toggleSpeechRecognition()" class="relative z-10 w-16 h-16 rounded-full bg-emeraldBrand-500 hover:bg-emeraldBrand-600 text-white shadow-lg shadow-emeraldBrand-500/30 flex items-center justify-center active:scale-95 transition">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z"/></svg>
+          </button>
+        </div>
+        <div id="voice-wave" class="hidden flex items-center gap-1 h-8 mt-3">
+          <span class="w-1 bg-emeraldBrand-500 rounded-full wave-bar"></span>
+          <span class="w-1 bg-emeraldBrand-500 rounded-full wave-bar"></span>
+          <span class="w-1 bg-emeraldBrand-500 rounded-full wave-bar"></span>
+          <span class="w-1 bg-emeraldBrand-500 rounded-full wave-bar"></span>
+          <span class="w-1 bg-emeraldBrand-500 rounded-full wave-bar"></span>
+        </div>
+        <div id="voice-status" class="text-xs text-slate-500 mt-2">点击麦克风说话，或直接点击下方快捷语音模拟</div>
+      </div>
+
+      <!-- Direct Natural Language Input -->
+      <div class="mt-2">
+        <input id="voice-text-input" type="text" oninput="handleVoiceTextChange(this.value)" placeholder="也可以直接输入一句话，如：中午美团点外卖26块5" class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 outline-none focus:border-emeraldBrand-500" />
+      </div>
+
+      <!-- Quick Simulation Chips -->
+      <div class="mt-3">
+        <div class="text-[11px] text-slate-400 mb-1.5">快捷语音测试示例：</div>
+        <div class="flex flex-wrap gap-1.5">
+          ${chips.map(c => `<button onclick="simulateVoiceChip('${c}')" class="text-[11px] bg-slate-100 hover:bg-emeraldBrand-50 hover:text-emeraldBrand-700 text-slate-600 px-2.5 py-1 rounded-full transition">${c}</button>`).join('')}
+        </div>
+      </div>
+
+      <!-- Live Parsed Confirmation Card -->
+      <div id="voice-parsed-card" class="mt-4 hidden"></div>
+    </div>
+  `);
+}
+
+function toggleSpeechRecognition() {
+  if (state.voiceListening) {
+    stopSpeechRecognition();
+    return;
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    document.getElementById('voice-status').textContent = '当前浏览器不支持 Web Speech API，请使用下方输入框或快捷示例测试';
+    showToast('当前环境不支持麦克风识别，可直接点击示例测试', 'info');
+    return;
+  }
+  try {
+    recognition = new SR();
+    recognition.lang = 'zh-CN';
+    recognition.interimResults = true;
+    recognition.continuous = false;
+
+    recognition.onstart = () => {
+      state.voiceListening = true;
+      document.getElementById('voice-ring')?.classList.remove('hidden');
+      document.getElementById('voice-wave')?.classList.remove('hidden');
+      document.getElementById('voice-status').textContent = '正在聆听中文语音...';
+    };
+    recognition.onresult = (event) => {
+      let transcript = '';
+      for (let i = 0; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
+      }
+      const inp = document.getElementById('voice-text-input');
+      if (inp) inp.value = transcript;
+      handleVoiceTextChange(transcript);
+    };
+    recognition.onerror = () => {
+      document.getElementById('voice-status').textContent = '麦克风未授权或不可用，请使用下方输入框或快捷示例';
+      stopSpeechRecognition();
+    };
+    recognition.onend = () => {
+      stopSpeechRecognition();
+    };
+    recognition.start();
+  } catch (e) {
+    showToast('无法启动语音识别，请使用文本模拟', 'info');
+  }
+}
+
+function stopSpeechRecognition() {
+  state.voiceListening = false;
+  if (recognition) {
+    try { recognition.stop(); } catch (e) {}
+    recognition = null;
+  }
+  document.getElementById('voice-ring')?.classList.add('hidden');
+  document.getElementById('voice-wave')?.classList.add('hidden');
+}
+
+function simulateVoiceChip(text) {
+  const inp = document.getElementById('voice-text-input');
+  if (inp) inp.value = text;
+  handleVoiceTextChange(text);
+}
+
+function handleVoiceTextChange(text) {
+  const card = document.getElementById('voice-parsed-card');
+  if (!text.trim()) {
+    card.classList.add('hidden');
+    return;
+  }
+  const parsed = parseVoiceText(text);
+  state.voiceParsed = parsed;
+  const cats = state.categories.filter(c => c.type === parsed.type);
+
+  card.classList.remove('hidden');
+  card.innerHTML = `
+    <div class="bg-emeraldBrand-50/60 border border-emeraldBrand-200 rounded-2xl p-3.5 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold text-emeraldBrand-700">✨ 智能解析结果</span>
+        <span class="text-[10px] bg-white text-emeraldBrand-700 border border-emeraldBrand-200 px-2 py-0.5 rounded-full font-medium">${escapeHtml(parsed.ruleName)}</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <div>
+          <label class="text-[10px] text-slate-500">金额 (元)</label>
+          <input id="vp-amount" type="number" step="0.01" value="${parsed.amount}" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold tabular-nums text-slate-800 outline-none" />
+        </div>
+        <div>
+          <label class="text-[10px] text-slate-500">分类 (${parsed.type === 'income' ? '入账' : '支出'})</label>
+          <select id="vp-cat" class="w-full bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-slate-800 outline-none">
+            ${cats.map(c => `<option value="${c.id}" ${c.id === parsed.categoryId ? 'selected' : ''}>${c.icon} ${escapeHtml(c.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="text-[10px] text-slate-500">商户/描述</label>
+          <input id="vp-merchant" type="text" value="${escapeHtml(parsed.merchant)}" class="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 outline-none" />
+        </div>
+        <div>
+          <label class="text-[10px] text-slate-500">日期时间</label>
+          <input id="vp-date" type="date" value="${parsed.date}" class="w-full bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-slate-800 outline-none" />
+        </div>
+      </div>
+      <button onclick="confirmVoiceSave()" class="w-full bg-emeraldBrand-500 hover:bg-emeraldBrand-600 text-white font-bold text-xs py-2.5 rounded-xl shadow-sm active:scale-[0.99] transition">
+        ✓ 确认记入账本
+      </button>
+    </div>
+  `;
+}
+
+function confirmVoiceSave() {
+  if (!state.voiceParsed) return;
+  const amount = parseFloat(document.getElementById('vp-amount').value);
+  if (!amount || amount <= 0) {
+    showToast('请输入有效金额', 'error');
+    return;
+  }
+  const date = document.getElementById('vp-date').value || state.voiceParsed.date;
+  const merchant = document.getElementById('vp-merchant').value.trim() || '语音记账';
+  const categoryId = document.getElementById('vp-cat').value;
+
+  const newTx = {
+    id: 'tx_' + Date.now(),
+    date,
+    time: state.voiceParsed.time,
+    type: state.voiceParsed.type,
+    categoryId,
+    amount,
+    merchant,
+    note: state.voiceParsed.note,
+    source: 'voice',
+    includeInStats: state.voiceParsed.includeInStats,
+    matchedRule: state.voiceParsed.matchSource === 'rule' ? state.voiceParsed.ruleName : '',
+    dedupHash: makeDedupHash(date, state.voiceParsed.time, state.voiceParsed.type, amount, merchant)
+  };
+  state.transactions.unshift(newTx);
+  state.selectedMonth = date.slice(0, 7);
+  saveState();
+  closeModal();
+  showToast(`已通过语音记账 ¥${amount.toFixed(2)}`);
+  render();
+}
+
+// ==================== MANUAL ADD & EDIT TRANSACTION MODAL ====================
+let editingTxType = 'expense';
+let editingOriginalCat = null;
+
+function openManualModal() {
+  editingTxType = 'expense';
+  renderTxFormModal(null);
+}
+
+function openEditTxModal(txId) {
+  const tx = state.transactions.find(t => t.id === txId);
+  if (!tx) return;
+  editingTxType = tx.type;
+  editingOriginalCat = tx.categoryId;
+  renderTxFormModal(tx);
+}
+
+function renderTxFormModal(tx) {
+  const isEdit = !!tx;
+  const cats = state.categories.filter(c => c.type === editingTxType);
+  const selectedCat = tx ? tx.categoryId : (cats[0]?.id || 'cat_food');
+  const today = '2026-12-14';
+  const nowTime = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+
+  openModal(`
+    <div class="bg-white w-full rounded-t-[28px] p-5 pb-6 animate-slide-up max-h-[90%] overflow-y-auto no-scrollbar">
+      <div class="flex items-center justify-between mb-4">
+        <span class="text-base font-bold text-slate-800">${isEdit ? '编辑账单' : '记一笔'}</span>
+        <div class="flex items-center gap-2">
+          <div class="flex bg-slate-100 p-0.5 rounded-xl text-xs font-semibold">
+            <button onclick="switchTxModalType('expense', ${isEdit ? `'${tx.id}'` : 'null'})" class="px-3 py-1 rounded-lg ${editingTxType === 'expense' ? 'bg-emeraldBrand-500 text-white' : 'text-slate-600'}">支出</button>
+            <button onclick="switchTxModalType('income', ${isEdit ? `'${tx.id}'` : 'null'})" class="px-3 py-1 rounded-lg ${editingTxType === 'income' ? 'bg-emeraldBrand-500 text-white' : 'text-slate-600'}">入账</button>
+          </div>
+          <button onclick="closeModal()" class="w-7 h-7 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-sm">✕</button>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <!-- Amount -->
+        <div class="bg-slate-50 rounded-2xl px-4 py-3 flex items-center gap-2 border border-slate-200/80">
+          <span class="text-xl font-bold text-slate-400">¥</span>
+          <input id="tx-amount" type="number" step="0.01" value="${tx ? tx.amount : ''}" placeholder="0.00" oninput="previewTxRule()" class="w-full bg-transparent text-2xl font-bold text-slate-800 outline-none tabular-nums" />
+        </div>
+
+        <!-- Category Grid -->
+        <div>
+          <label class="text-[11px] font-semibold text-slate-500 mb-1.5 block">选择分类</label>
+          <div class="grid grid-cols-4 gap-2" id="tx-cat-grid">
+            ${cats.map(c => `
+              <button type="button" onclick="selectTxCat('${c.id}', ${isEdit ? `'${tx.id}'` : 'null'})" data-cid="${c.id}" class="tx-cat-btn flex flex-col items-center py-2 px-1 rounded-xl border text-xs transition ${c.id === selectedCat ? 'border-emeraldBrand-500 bg-emeraldBrand-50 text-emeraldBrand-700 font-semibold' : 'border-slate-100 bg-slate-50 text-slate-600'}">
+                <span class="text-lg mb-0.5">${c.icon}</span>
+                <span class="truncate w-full text-center text-[11px]">${escapeHtml(c.name)}</span>
+              </button>
+            `).join('')}
+          </div>
+          <input type="hidden" id="tx-cat-id" value="${selectedCat}" />
+        </div>
+
+        <!-- Quick Create Rule Prompt when editing category -->
+        <div id="quick-rule-prompt" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-2.5 flex items-center justify-between gap-2">
+          <span class="text-[11px] text-amber-800">已修改分类，是否为该商户创建自动规则？</span>
+          <button type="button" onclick="quickCreateRuleFromTx()" class="shrink-0 bg-amber-500 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg">一键创建</button>
+        </div>
+
+        <!-- Merchant & Note -->
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[11px] text-slate-500">商户/对象</label>
+            <input id="tx-merchant" type="text" value="${tx ? escapeHtml(tx.merchant) : ''}" oninput="previewTxRule()" placeholder="如：美团外卖" class="w-full mt-1 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-emeraldBrand-500" />
+          </div>
+          <div>
+            <label class="text-[11px] text-slate-500">备注</label>
+            <input id="tx-note" type="text" value="${tx ? escapeHtml(tx.note) : ''}" placeholder="选填" class="w-full mt-1 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-emeraldBrand-500" />
+          </div>
+        </div>
+
+        <!-- Live Rule Preview (for new entries) -->
+        <div id="tx-rule-preview" class="hidden text-[11px] bg-emeraldBrand-50 text-emeraldBrand-700 px-3 py-1.5 rounded-xl"></div>
+
+        <!-- Date & Time & Include in Stats -->
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[11px] text-slate-500">日期</label>
+            <input id="tx-date" type="date" value="${tx ? tx.date : today}" class="w-full mt-1 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none" />
+          </div>
+          <div>
+            <label class="text-[11px] text-slate-500">时间</label>
+            <input id="tx-time" type="time" value="${tx ? tx.time : nowTime}" class="w-full mt-1 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none" />
+          </div>
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-slate-600 pt-1 cursor-pointer">
+          <input id="tx-include-stats" type="checkbox" ${(!tx || tx.includeInStats !== false) ? 'checked' : ''} class="accent-emeraldBrand-500 w-4 h-4 rounded" />
+          <span>计入月度真实收支统计（取消勾选可用于内部转账）</span>
+        </label>
+
+        <!-- Actions -->
+        <div class="flex gap-2 pt-2">
+          ${isEdit ? `<button type="button" onclick="deleteTx('${tx.id}')" class="px-4 py-3 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold">删除</button>` : ''}
+          <button type="button" onclick="saveTxForm(${isEdit ? `'${tx.id}'` : 'null'})" class="flex-1 py-3 rounded-xl bg-emeraldBrand-500 hover:bg-emeraldBrand-600 text-white text-xs font-bold shadow-md shadow-emeraldBrand-500/20">
+            ${isEdit ? '保存修改' : '确认保存'}
+          </button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function switchTxModalType(type, txId) {
+  editingTxType = type;
+  const tx = txId ? state.transactions.find(t => t.id === txId) : null;
+  renderTxFormModal(tx);
+}
+
+function selectTxCat(cid, txId) {
+  document.getElementById('tx-cat-id').value = cid;
+  document.querySelectorAll('.tx-cat-btn').forEach(btn => {
+    const active = btn.dataset.cid === cid;
+    btn.className = `tx-cat-btn flex flex-col items-center py-2 px-1 rounded-xl border text-xs transition ${active ? 'border-emeraldBrand-500 bg-emeraldBrand-50 text-emeraldBrand-700 font-semibold' : 'border-slate-100 bg-slate-50 text-slate-600'}`;
+  });
+  if (txId && editingOriginalCat && cid !== editingOriginalCat) {
+    document.getElementById('quick-rule-prompt')?.classList.remove('hidden');
+  }
+}
+
+function previewTxRule() {
+  const merchant = document.getElementById('tx-merchant')?.value || '';
+  const amount = Number(document.getElementById('tx-amount')?.value || 0);
+  const el = document.getElementById('tx-rule-preview');
+  if (!el) return;
+  if (!merchant.trim()) { el.classList.add('hidden'); return; }
+  const res = evaluateRules({ merchant, note: '', amount, type: editingTxType });
+  if (res.matchSource === 'rule') {
+    const c = getCategory(res.categoryId);
+    el.classList.remove('hidden');
+    el.innerHTML = `⚡ 命中自定义规则「${escapeHtml(res.ruleName)}」→ 建议分类：${c.icon} ${escapeHtml(c.name)}`;
+  } else {
+    el.classList.add('hidden');
+  }
+}
+
+function quickCreateRuleFromTx() {
+  const merchant = document.getElementById('tx-merchant')?.value.trim();
+  const catId = document.getElementById('tx-cat-id')?.value;
+  if (!merchant) { showToast('请先填写商户名称', 'error'); return; }
+  const c = getCategory(catId);
+  state.rules.unshift({
+    id: 'rule_' + Date.now(),
+    name: `${merchant.slice(0, 8)}自动归类`,
+    enabled: true,
+    matchField: 'merchant',
+    matchType: 'contains',
+    pattern: merchant,
+    minAmount: '',
+    maxAmount: '',
+    targetCategoryId: catId,
+    setIncludeInStats: document.getElementById('tx-include-stats')?.checked !== false,
+    customNote: ''
+  });
+  saveState();
+  document.getElementById('quick-rule-prompt')?.classList.add('hidden');
+  showToast(`已为「${merchant}」创建规则 → ${c.name}`);
+}
+
+function saveTxForm(txId) {
+  const amount = parseFloat(document.getElementById('tx-amount').value);
+  if (!amount || amount <= 0) { showToast('请输入有效金额', 'error'); return; }
+  const categoryId = document.getElementById('tx-cat-id').value;
+  const merchant = document.getElementById('tx-merchant').value.trim() || getCategory(categoryId).name;
+  const note = document.getElementById('tx-note').value.trim();
+  const date = document.getElementById('tx-date').value || '2026-12-14';
+  const time = document.getElementById('tx-time').value || '12:00';
+  const includeInStats = document.getElementById('tx-include-stats').checked;
+
+  if (txId) {
+    const tx = state.transactions.find(t => t.id === txId);
+    if (tx) {
+      Object.assign(tx, { type: editingTxType, amount, categoryId, merchant, note, date, time, includeInStats });
+    }
+    showToast('账单已更新');
+  } else {
+    state.transactions.unshift({
+      id: 'tx_' + Date.now(),
+      date, time, type: editingTxType, categoryId, amount, merchant, note,
+      source: 'manual',
+      includeInStats,
+      dedupHash: makeDedupHash(date, time, editingTxType, amount, merchant)
+    });
+    state.selectedMonth = date.slice(0, 7);
+    showToast(`已记账 ¥${amount.toFixed(2)}`);
+  }
+  saveState();
+  closeModal();
+  render();
+}
+
+function deleteTx(txId) {
+  state.transactions = state.transactions.filter(t => t.id !== txId);
+  saveState();
+  closeModal();
+  showToast('账单已删除', 'info');
+  render();
+}
+
+// ==================== RULE & CATEGORY MODALS ====================
+function openRuleModal(ruleId = null) {
+  const r = ruleId ? state.rules.find(x => x.id === ruleId) : null;
+  openModal(`
+    <div class="bg-white w-full rounded-t-[28px] p-5 pb-6 animate-slide-up max-h-[90%] overflow-y-auto no-scrollbar">
+      <div class="flex items-center justify-between mb-4">
+        <span class="text-base font-bold text-slate-800">${r ? '编辑规则' : '新建智能规则'}</span>
+        <button onclick="closeModal()" class="w-7 h-7 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-sm">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="text-slate-500">规则名称</label>
+          <input id="r-name" type="text" value="${r ? escapeHtml(r.name) : ''}" placeholder="如：星巴克咖啡识别" class="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-slate-500">匹配字段</label>
+            <select id="r-field" class="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 outline-none">
+              <option value="any" ${!r || r.matchField === 'any' ? 'selected' : ''}>商户或备注</option>
+              <option value="merchant" ${r?.matchField === 'merchant' ? 'selected' : ''}>仅商户名</option>
+              <option value="note" ${r?.matchField === 'note' ? 'selected' : ''}>仅备注</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-slate-500">匹配方式</label>
+            <select id="r-type" class="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 outline-none">
+              <option value="contains" ${!r || r.matchType === 'contains' ? 'selected' : ''}>包含关键词</option>
+              <option value="regex" ${r?.matchType === 'regex' ? 'selected' : ''}>正则表达式</option>
+              <option value="exact" ${r?.matchType === 'exact' ? 'selected' : ''}>完全匹配</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="text-slate-500">匹配内容 (正则可用 | 分隔多个词)</label>
+          <input id="r-pattern" type="text" value="${r ? escapeHtml(r.pattern) : ''}" placeholder="如：星巴克|瑞幸|库迪" class="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none font-mono" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-slate-500">最小金额 (选填)</label>
+            <input id="r-min" type="number" value="${r ? r.minAmount : ''}" placeholder="不限" class="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none" />
+          </div>
+          <div>
+            <label class="text-slate-500">最大金额 (选填)</label>
+            <input id="r-max" type="number" value="${r ? r.maxAmount : ''}" placeholder="不限" class="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none" />
+          </div>
+        </div>
+        <div>
+          <label class="text-slate-500">自动归类到</label>
+          <select id="r-cat" class="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none">
+            ${state.categories.map(c => `<option value="${c.id}" ${r?.targetCategoryId === c.id ? 'selected' : ''}>${c.icon} ${escapeHtml(c.name)} (${c.type === 'income' ? '入账' : '支出'})</option>`).join('')}
+          </select>
+        </div>
+        <label class="flex items-center gap-2 text-slate-600 pt-1">
+          <input id="r-stats" type="checkbox" ${(!r || r.setIncludeInStats !== false) ? 'checked' : ''} class="accent-emeraldBrand-500 w-4 h-4" />
+          <span>命中后计入真实收支统计</span>
+        </label>
+        <button onclick="saveRuleForm(${r ? `'${r.id}'` : 'null'})" class="w-full py-3 rounded-xl bg-emeraldBrand-500 text-white font-bold shadow-md mt-2">保存规则</button>
+      </div>
+    </div>
+  `);
+}
+
+function saveRuleForm(ruleId) {
+  const name = document.getElementById('r-name').value.trim();
+  const pattern = document.getElementById('r-pattern').value.trim();
+  if (!name || !pattern) { showToast('请填写规则名称和匹配内容', 'error'); return; }
+  const payload = {
+    id: ruleId || ('rule_' + Date.now()),
+    name,
+    enabled: true,
+    matchField: document.getElementById('r-field').value,
+    matchType: document.getElementById('r-type').value,
+    pattern,
+    minAmount: document.getElementById('r-min').value,
+    maxAmount: document.getElementById('r-max').value,
+    targetCategoryId: document.getElementById('r-cat').value,
+    setIncludeInStats: document.getElementById('r-stats').checked,
+    customNote: ''
+  };
+  if (ruleId) {
+    const idx = state.rules.findIndex(r => r.id === ruleId);
+    if (idx >= 0) state.rules[idx] = { ...state.rules[idx], ...payload };
+  } else {
+    state.rules.unshift(payload);
+  }
+  saveState();
+  closeModal();
+  showToast('规则已保存');
+  render();
+}
+
+function openCategoryModal() {
+  openModal(`
+    <div class="bg-white w-full rounded-t-[28px] p-5 pb-6 animate-slide-up">
+      <div class="flex items-center justify-between mb-4">
+        <span class="text-base font-bold text-slate-800">新增自定义分类</span>
+        <button onclick="closeModal()" class="w-7 h-7 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-sm">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="text-slate-500">分类名称</label>
+            <input id="c-name" type="text" placeholder="如：宠物 / 医疗" class="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none" />
+          </div>
+          <div>
+            <label class="text-slate-500">图标 Emoji</label>
+            <input id="c-icon" type="text" value="🐱" class="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-center outline-none" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-slate-500">收支类型</label>
+            <select id="c-type" class="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 outline-none">
+              <option value="expense">支出</option>
+              <option value="income">入账</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-slate-500">主题色</label>
+            <input id="c-color" type="color" value="#2EAE67" class="w-full h-9 mt-1 bg-slate-50 border border-slate-200 rounded-xl p-1 cursor-pointer" />
+          </div>
+        </div>
+        <button onclick="saveCategoryForm()" class="w-full py-3 rounded-xl bg-emeraldBrand-500 text-white font-bold mt-2">确认添加</button>
+      </div>
+    </div>
+  `);
+}
+
+function saveCategoryForm() {
+  const name = document.getElementById('c-name').value.trim();
+  const icon = document.getElementById('c-icon').value.trim() || '🏷️';
+  const type = document.getElementById('c-type').value;
+  const color = document.getElementById('c-color').value;
+  if (!name) { showToast('请输入分类名称', 'error'); return; }
+  state.categories.push({ id: 'cat_' + Date.now(), name, icon, color, type });
+  saveState();
+  closeModal();
+  showToast(`已添加分类「${name}」`);
+  render();
+}
+
+function openResetConfirmModal() {
+  openModal(`
+    <div class="bg-white w-full rounded-t-[28px] p-5 pb-6 animate-slide-up">
+      <h3 class="text-base font-bold text-slate-800 mb-2">确认重置演示数据？</h3>
+      <p class="text-xs text-slate-500 mb-5">将清空当前本地修改，恢复为初始的 2026年11月-12月 演示账单、分类与智能规则。</p>
+      <div class="flex gap-2">
+        <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold">取消</button>
+        <button onclick="confirmResetDemo()" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-bold">确认重置</button>
+      </div>
+    </div>
+  `);
+}
+
+function confirmResetDemo() {
+  state.categories = structuredClone(DEFAULT_CATEGORIES);
+  state.rules = structuredClone(DEFAULT_RULES);
+  state.transactions = buildDefaultTransactions();
+  state.selectedMonth = '2026-12';
+  saveState();
+  closeModal();
+  showToast('已恢复初始演示数据');
+  render();
+}
+
+// ==================== CSV / JSON IMPORT & EXPORT ====================
+function parseCSVLine(line) {
+  const res = [];
+  let cur = '', inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') { inQuotes = !inQuotes; }
+    else if (ch === ',' && !inQuotes) { res.push(cur.trim()); cur = ''; }
+    else { cur += ch; }
+  }
+  res.push(cur.trim());
+  return res;
+}
+
+function importWeChatOrAlipayCSV(csvText) {
+  const lines = csvText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  let headerIdx = -1;
+  let source = 'wechat_csv';
+
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].includes('交易时间') && (lines[i].includes('交易对方') || lines[i].includes('金额'))) {
+      headerIdx = i;
+      if (lines[i].includes('商品说明') || lines[i].includes('支付宝')) source = 'alipay_csv';
+      break;
+    }
+  }
+  if (headerIdx === -1) {
+    showToast('未识别到微信/支付宝账单表头', 'error');
+    return;
+  }
+
+  const headers = parseCSVLine(lines[headerIdx]);
+  const idxTime = headers.findIndex(h => h.includes('交易时间'));
+  const idxMerchant = headers.findIndex(h => h.includes('交易对方'));
+  const idxGoods = headers.findIndex(h => h.includes('商品'));
+  const idxType = headers.findIndex(h => h.includes('收/支'));
+  const idxAmount = headers.findIndex(h => h.includes('金额'));
+
+  const existingHashes = new Set(state.transactions.map(t => t.dedupHash));
+  let imported = 0, skippedDup = 0, ruleMatched = 0;
+
+  for (let i = headerIdx + 1; i < lines.length; i++) {
+    const cols = parseCSVLine(lines[i]);
+    if (cols.length < 4) continue;
+    const rawTime = cols[idxTime] || '';
+    const mDate = rawTime.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (!mDate) continue;
+    const date = `${mDate[1]}-${mDate[2].padStart(2, '0')}-${mDate[3].padStart(2, '0')}`;
+    const mTime = rawTime.match(/(\d{1,2}):(\d{2})/);
+    const time = mTime ? `${mTime[1].padStart(2, '0')}:${mTime[2]}` : '12:00';
+
+    const rawAmt = (cols[idxAmount] || '0').replace(/[¥￥,\s]/g, '');
+    const amount = Math.abs(parseFloat(rawAmt));
+    if (!amount || isNaN(amount)) continue;
+
+    const rawType = cols[idxType] || '支出';
+    const type = rawType.includes('收入') ? 'income' : 'expense';
+    const merchant = (cols[idxMerchant] || '未知商户').replace(/^"|"$/g, '');
+    const note = (cols[idxGoods] || '').replace(/^"|"$/g, '').replace('/', '');
+
+    const hash = makeDedupHash(date, time, type, amount, merchant);
+    if (existingHashes.has(hash)) {
+      skippedDup++;
+      continue;
+    }
+
+    const evalRes = evaluateRules({ merchant, note, amount, type });
+    if (evalRes.matchSource === 'rule') ruleMatched++;
+
+    state.transactions.push({
+      id: 'tx_imp_' + Date.now() + '_' + i,
+      date, time, type,
+      categoryId: evalRes.categoryId,
+      amount, merchant,
+      note: evalRes.customNote || note,
+      source,
+      includeInStats: evalRes.includeInStats,
+      matchedRule: evalRes.matchSource === 'rule' ? evalRes.ruleName : '',
+      dedupHash: hash
+    });
+    existingHashes.add(hash);
+    imported++;
+  }
+
+  saveState();
+  showToast(`导入成功 ${imported} 笔（规则命中 ${ruleMatched} 笔，自动去重 ${skippedDup} 笔）`);
+  render();
+}
+
+function importDemoWeChatCSV() {
+  const mockWeChatCSV = `微信支付账单明细,,,,,,,,
+微信昵称：[本地用户],,,,,,,,
+起始时间：[2026-12-01 00:00:00] 终止时间：[2026-12-14 23:59:59],,,,,,,,
+导出类型：[全部],,,,,,,,
+导出时间：[2026-12-14 12:00:00],,,,,,,,
+共5笔记录,,,,,,,,
+收入：0笔 0.00元,,,,,,,,
+支出：5笔 347.80元,,,,,,,,
+中性交易：0笔 0.00元,,,,,,,,
+注：,,,,,,,,
+1.充值/提现/理财通购买/零钱通存取/信用卡还款等交易，将计入中性交易,,,,,,,,
+2.本明细仅展示当前账单中的交易，不包括已删除的记录,,,,,,,,
+3.本明细仅供个人对账使用,,,,,,,,
+----------------------微信支付账单明细列表--------------------,,,,,,,,
+交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号
+2026-12-14 11:31:00,商户消费,美团平台商户,午饭外卖,支出,¥13.00,零钱,支付成功,10001
+2026-12-14 13:15:00,商户消费,美团外卖-霸王茶姬,伯牙绝弦,支出,¥18.00,零钱,支付成功,10002
+2026-12-13 18:20:00,商户消费,滴滴出行,快车通勤,支出,¥24.80,零钱,支付成功,10003
+2026-12-12 21:05:00,商户消费,拼多多平台商户,冬季棉拖鞋,支出,¥35.00,零钱,支付成功,10004
+2026-12-11 19:00:00,转账,微信转账-家人,生活费转账,支出,¥270.00,零钱,已收钱,10005`;
+  importWeChatOrAlipayCSV(mockWeChatCSV);
+}
+
+function handleFileImport(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const content = e.target.result;
+    if (file.name.toLowerCase().endsWith('.json')) {
+      try {
+        const data = JSON.parse(content);
+        if (Array.isArray(data.transactions)) {
+          state.transactions = data.transactions;
+          if (Array.isArray(data.categories)) state.categories = data.categories;
+          if (Array.isArray(data.rules)) state.rules = data.rules;
+          saveState();
+          showToast(`完整迁移包恢复成功：共 ${state.transactions.length} 笔账单`);
+          render();
+        } else {
+          showToast('JSON 备份格式不正确', 'error');
+        }
+      } catch (err) {
+        showToast('JSON 文件解析失败', 'error');
+      }
+    } else {
+      importWeChatOrAlipayCSV(content);
+    }
+  };
+  reader.readAsText(file, 'utf-8');
+  event.target.value = '';
+}
+
+function downloadFile(content, filename, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function exportFullJSON() {
+  const payload = {
+    app: '简账 · LocalLedger',
+    version: '1.0',
+    exportedAt: new Date().toISOString(),
+    transactions: state.transactions,
+    categories: state.categories,
+    rules: state.rules
+  };
+  downloadFile(JSON.stringify(payload, null, 2), `LocalLedger_完整迁移包_${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+  showToast('已导出完整 JSON 迁移包');
+}
+
+function exportCSV() {
+  const header = ['日期', '时间', '收支类型', '分类', '金额(元)', '商户', '备注', '来源', '计入统计'];
+  const rows = state.transactions.map(t => [
+    t.date, t.time,
+    t.type === 'income' ? '入账' : '支出',
+    getCategory(t.categoryId).name,
+    Number(t.amount).toFixed(2),
+    `"${(t.merchant || '').replace(/"/g, '""')}"`,
+    `"${(t.note || '').replace(/"/g, '""')}"`,
+    t.source,
+    t.includeInStats === false ? '否' : '是'
+  ].join(','));
+  const csv = '\uFEFF' + [header.join(','), ...rows].join('\n');
+  downloadFile(csv, `LocalLedger_账单明细_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8');
+  showToast('已导出通用 CSV 表格（UTF-8 BOM）');
+}
+
+// -------------------- Initialize App --------------------
+window.onload = () => {
+  loadState();
+  switchTab('details');
+};
+</script>
+</body>
+</html>
