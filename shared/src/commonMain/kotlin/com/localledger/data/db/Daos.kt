@@ -12,6 +12,9 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE archived = 0 ORDER BY is_default DESC, created_at_epoch_ms ASC")
     fun observeActive(): Flow<List<AccountEntity>>
 
+    @Query("SELECT * FROM accounts ORDER BY archived ASC, is_default DESC, created_at_epoch_ms ASC")
+    fun observeAll(): Flow<List<AccountEntity>>
+
     @Query("SELECT * FROM accounts ORDER BY is_default DESC, created_at_epoch_ms ASC")
     suspend fun getAll(): List<AccountEntity>
 
@@ -24,6 +27,16 @@ interface AccountDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAllIgnore(accounts: List<AccountEntity>)
 
+    @Query("UPDATE accounts SET is_default = 0 WHERE id != :keepId")
+    suspend fun clearDefaultExcept(keepId: String)
+
+    @Query(
+        "UPDATE accounts SET archived = :archived, " +
+            "is_default = CASE WHEN :archived = 1 THEN 0 ELSE is_default END, " +
+            "updated_at_epoch_ms = :updatedAtEpochMs WHERE id = :id"
+    )
+    suspend fun setArchived(id: String, archived: Int, updatedAtEpochMs: Long)
+
     @Query(
         "UPDATE accounts SET current_balance_cents = current_balance_cents + :deltaCents, " +
             "updated_at_epoch_ms = :updatedAtEpochMs WHERE id = :accountId"
@@ -32,6 +45,9 @@ interface AccountDao {
 
     @Query("SELECT COUNT(*) FROM accounts")
     suspend fun countAll(): Int
+
+    @Query("DELETE FROM accounts")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -50,6 +66,9 @@ interface CategoryDao {
 
     @Query("SELECT COUNT(*) FROM categories")
     suspend fun countAll(): Int
+
+    @Query("DELETE FROM categories")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -57,14 +76,23 @@ interface ImportBatchDao {
     @Query("SELECT * FROM import_batches ORDER BY created_at_epoch_ms DESC")
     fun observeAll(): Flow<List<ImportBatchEntity>>
 
+    @Query("SELECT * FROM import_batches ORDER BY created_at_epoch_ms DESC")
+    suspend fun getAll(): List<ImportBatchEntity>
+
     @Query("SELECT * FROM import_batches WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): ImportBatchEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(batch: ImportBatchEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(batches: List<ImportBatchEntity>)
+
     @Query("UPDATE import_batches SET status = :status WHERE id = :id")
     suspend fun updateStatus(id: String, status: String)
+
+    @Query("DELETE FROM import_batches")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -77,6 +105,12 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transactions WHERE deleted_at_epoch_ms IS NULL ORDER BY occurred_at_epoch_ms DESC")
     suspend fun getAllActive(): List<TransactionEntity>
+
+    @Query("SELECT DISTINCT occurred_month FROM transactions WHERE deleted_at_epoch_ms IS NULL ORDER BY occurred_month DESC")
+    fun observeDistinctMonths(): Flow<List<String>>
+
+    @Query("SELECT * FROM transactions ORDER BY occurred_at_epoch_ms DESC")
+    suspend fun getAllIncludingDeleted(): List<TransactionEntity>
 
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): TransactionEntity?
@@ -118,6 +152,9 @@ interface TransactionDao {
             "WHERE import_batch_id = :batchId AND deleted_at_epoch_ms IS NULL"
     )
     suspend fun softDeleteByBatchId(batchId: String, deletedAtEpochMs: Long): Int
+
+    @Query("DELETE FROM transactions")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -134,11 +171,20 @@ interface RuleDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAllIgnore(rules: List<RuleEntity>)
 
+    @Query("UPDATE rules SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: String, enabled: Int)
+
+    @Query("UPDATE rules SET priority = :priority WHERE id = :id")
+    suspend fun updatePriority(id: String, priority: Int)
+
     @Query("DELETE FROM rules WHERE id = :id")
     suspend fun deleteById(id: String)
 
     @Query("SELECT COUNT(*) FROM rules")
     suspend fun countAll(): Int
+
+    @Query("DELETE FROM rules")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -160,4 +206,7 @@ interface MemoryDao {
 
     @Query("DELETE FROM memory_profiles WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM memory_profiles")
+    suspend fun deleteAll()
 }
